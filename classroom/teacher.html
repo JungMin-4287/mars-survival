@@ -1,0 +1,27 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MISSION MARS 2050 · 교사 관제실</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#13161a;color:#f2e8dc;font:17px/1.6 system-ui,sans-serif}main{max-width:880px;padding:24px;margin:auto}section{background:#20232c;padding:20px;border-radius:12px;margin:16px 0}h1,h2,p{margin:5px 0 12px}label{display:block;margin:12px 0}select,button,textarea,input{font:inherit;background:#2c3039;color:inherit;border:1px solid #68666c;border-radius:7px;min-height:46px;padding:6px 10px;max-width:100%}textarea,input{width:100%}button{cursor:pointer}button:disabled{opacity:.5}button.primary{background:#ffac82;color:#251b16}#actions{display:flex;flex-wrap:wrap;gap:8px}small{color:#d4b4a3}</style>
+<main><small>MISSION MARS 2050</small><h1>교사 관제실</h1><section><label>관리할 반 <select id="room"></select></label><h2 id="title">연결 중</h2><label>학생 참여 링크<input id="link" readonly></label><button id="copy">참여 링크 복사</button></section>
+<section><label>작전 진행 속도 <select id="speed"><option value=".5">느리게 · 0.5배</option><option value="1">기본 · 1배</option><option value="2">빠르게 · 2배</option></select></label>
+<label>반 전체 안내<textarea id="note" rows="2" maxlength="150"></textarea></label><div id="actions"></div><p id="feedback" role="status"></p></section></main>
+<script type="module">
+const $=id=>document.getElementById(id), states={waiting:'시작 대기',running:'진행 중',paused:'일시정지',ended:'종료'}
+const actions={waiting:[['running','수업 시작']],running:[['paused','일시정지'],['ended','수업 종료']],paused:[['running','수업 재개'],['ended','수업 종료']],ended:[['waiting','다음 수업 준비']]}
+let snapshot
+for(let g=1;g<=3;g++)for(let n=1;n<=7;n++)$('room').add(new Option(g+'학년 '+n+'반',g+'-'+n))
+async function sync(next) {
+ const id=$('room').value
+ if(next==='ended' && !confirm('이 반의 수업을 종료할까요?'))return
+ $('actions').replaceChildren();$('feedback').textContent='연결 중…'
+ try {
+ const r=await fetch('/api/control/'+id,next?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:next,speed:Number($('speed').value),note:$('note').value,rev:snapshot.rev})}:{cache:'no-store'})
+ if(!r.ok) throw Error(r.status===409?'다른 창에서 수업 상태가 바뀌었습니다. 다시 불러오세요.':'관제 서버에 연결할 수 없습니다.')
+ const row=await r.json(); if(id!==$('room').value)return
+ snapshot=row;$('speed').value=String(row.speed);$('note').value=row.note;$('title').textContent=$('room').selectedOptions[0].text+' · '+states[row.state];$('link').value='https://mission-mars-2050-jungmin.daemos2.chatgpt.site/?room='+id+'#'+row.code
+ for(const [state,label] of [...actions[row.state],[row.state,'속도·안내 적용']]){const b=document.createElement('button');b.textContent=label;b.className='primary';b.onclick=()=>sync(state);$('actions').append(b)}
+ $('feedback').textContent=next?'이 반에 적용했습니다.':''
+ }catch(e){if(id!==$('room').value)return;$('feedback').textContent=e.message;const b=document.createElement('button');b.textContent='다시 불러오기';b.onclick=()=>sync();$('actions').append(b)}
+}
+$('room').onchange=()=>{snapshot=null;$('link').value='';$('title').textContent='연결 중';sync()}
+$('copy').onclick=async()=>{if(!$('link').value)return;try{await navigator.clipboard.writeText($('link').value);$('feedback').textContent='복사했습니다.'}catch{$('link').select();$('feedback').textContent='선택한 주소를 복사하세요.'}}
+sync()
+</script></html>

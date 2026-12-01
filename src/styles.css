@@ -229,3 +229,9 @@ dialog .result-actions form { margin: 0; }
   .construction-view { top: 0; background: #111216; padding-bottom: 7px; }
   .construction-view .scene svg { max-height: 145px; }
 }
+
+.class-banner { position:sticky;top:0;z-index:7;display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;padding:12px max(16px,5vw);background:#352b29;border-bottom:2px solid #fb9871;color:#ffe5c6 }
+.class-banner span { overflow-wrap:anywhere }
+.class-banner a { color:inherit;margin-left:auto }
+.class-held .scene * { animation-play-state:paused!important }
+.class-held #app {opacity:.55}

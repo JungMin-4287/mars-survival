@@ -27,11 +27,12 @@ export function replay(record: unknown): Mission {
 }
 
 export class LocalMissionRepository implements MissionRepository {
-  private readonly key = 'mission-mars-2050/practice'
+  private readonly key: string
 
   private readonly storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
-  constructor(storage: LocalMissionRepository['storage'] = () => localStorage) {
+  constructor(storage: LocalMissionRepository['storage'] = () => localStorage, key = 'mission-mars-2050/practice') {
+    this.key = key
     this.storage = storage
   }
 

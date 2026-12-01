@@ -1,4 +1,5 @@
 import './styles.css'
+import { roomId, room, connected, syncRoom } from './classroom.ts'
 import { difficulties, equipment, gearIds, metrics, supplies } from './catalog.ts'
 import type { Effects, Gear, Metric } from './catalog.ts'
 import { createMission, currentIncident, daysPerTurn, defaultPlan, initialBudget, isSettings, limits, missionVersion, policies, runTurn, score, tasks, turns } from './engine.ts'
@@ -9,7 +10,7 @@ import type { MissionRecord, MissionRepository } from './storage.ts'
 import { baseScene, gearArt, resourceGraph } from './visuals.ts'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
-const repository: MissionRepository = new LocalMissionRepository()
+let repository: MissionRepository = new LocalMissionRepository()
 let record: MissionRecord | null = null
 let mission: Mission | null = null
 let settings: Settings = { seed: 'ARES-2050', grade: 1, difficulty: 'training' }
@@ -40,7 +41,7 @@ function optionList<T extends string>(items: readonly T[], current: T, name: (id
 function header() {
   return `<header class="top"><div class="top-inner">
     <div class="brand"><img src="./mars.svg" width="42" height="42" alt=""><div>MISSION MARS <b>2050</b><small>화성 생존 과학 시뮬레이션</small></div></div>
-    <div class="top-actions"><span class="mode"><span class="signal" aria-hidden="true"></span> 연습 모드</span><button id="help" class="quiet" type="button">도움말</button>${mission && !live ? '<button id="reset" class="quiet" type="button">새 임무</button>' : ''}</div>
+    <div class="top-actions"><span class="mode"><span class="signal" aria-hidden="true"></span> ${roomId ? '학급 모드' : '연습 모드'}</span><button id="help" class="quiet" type="button">도움말</button>${mission && !live ? '<button id="reset" class="quiet" type="button">새 임무</button>' : ''}</div>
   </div></header>`
 }
 
@@ -52,9 +53,9 @@ function setup() {
   </section>
   <section class="setup-panel panel" aria-labelledby="settings-title">
     <div><p class="eyebrow">임무 준비</p><h2 id="settings-title">작전 설정</h2></div>
-    <div class="settings"><label for="grade">학년별 과학 힌트<select id="grade">${[1, 2, 3].map(grade => `<option value="${grade}" ${selected(grade, settings.grade)}>${grade}학년</option>`).join('')}</select></label>
-    <label for="difficulty">난이도<select id="difficulty">${optionList(Object.keys(difficulties) as (keyof typeof difficulties)[], settings.difficulty, id => difficulties[id].name)}</select></label>
-    <label for="seed">임무 시드<input id="seed" value="${escape(settings.seed)}" maxlength="32" required spellcheck="false" aria-describedby="seed-help"></label></div>
+    <div class="settings"><label for="grade">학년별 과학 힌트<select id="grade" ${room ? 'disabled' : ''}>${[1, 2, 3].map(grade => `<option value="${grade}" ${selected(grade, settings.grade)}>${grade}학년</option>`).join('')}</select></label>
+    <label for="difficulty">난이도<select id="difficulty" ${room ? 'disabled' : ''}>${optionList(Object.keys(difficulties) as (keyof typeof difficulties)[], settings.difficulty, id => difficulties[id].name)}</select></label>
+    <label for="seed">임무 시드<input id="seed" ${room ? 'readonly' : ''} value="${escape(settings.seed)}" maxlength="32" required spellcheck="false" aria-describedby="seed-help"></label></div>
     <p id="seed-help" class="muted">같은 시드와 난이도로 출발하면 다른 팀과 같은 조건에서 전략을 비교할 수 있습니다.</p>
   </section>
   <section class="loadout" aria-labelledby="gear-title"><div class="section-title"><div><p class="eyebrow">장비 편성</p><h2 id="gear-title">기지 보강 장비</h2></div><div class="budget"><span>남은 예산</span><strong id="budget-value">${budget.toLocaleString('ko-KR')} <small>P</small></strong></div></div>
@@ -186,7 +187,7 @@ function finishTurn() {
 
 function animateTurn(timestamp: number) {
   if (!live || live.paused) return
-  if (live.lastFrame) live.elapsed += Math.min(timestamp - live.lastFrame, 80)
+  if (live.lastFrame) live.elapsed += Math.min(timestamp - live.lastFrame, 80) * (roomId !== null && (!connected || room?.state !== 'running') ? 0 : room?.speed ?? 1)
   live.lastFrame = timestamp
   if (live.elapsed >= turnDuration) {
     finishTurn()
@@ -323,6 +324,10 @@ app.addEventListener('click', async event => {
   if (!button || button.disabled || pending) return
   pending = true
   try {
+    if (roomId !== null && ['start','advance','finish-live'].includes(button.id)) {
+      await syncRoom()
+      if (!connected || room?.state !== 'running') return
+    }
     const gear = button.dataset.gear as Gear | undefined
     if (gear) {
       constructing = build.includes(gear) ? undefined : gear
@@ -369,6 +374,16 @@ app.addEventListener('click', async event => {
 })
 
 async function init() {
+  if (roomId !== null) {
+    await syncRoom()
+    if (!room) {
+      setTimeout(() => void init(), 3000)
+      return
+    }
+    repository = new LocalMissionRepository(undefined, 'mission-mars-2050/class/'+room.id+'/'+room.session)
+    settings = { ...settings, grade: Number(room.id[0]) as Settings['grade'], seed: 'ARES-'+room.session }
+    setInterval(() => void syncRoom(), 2500)
+  }
   try {
     record = await repository.load()
     if (record) {
