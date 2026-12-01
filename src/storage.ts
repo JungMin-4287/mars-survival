@@ -1,0 +1,53 @@
+import { createMission, isPlan, isSettings, missionVersion, runTurn, turns } from './engine.ts'
+import type { Mission, Plan, Settings } from './engine.ts'
+import type { Gear } from './catalog.ts'
+
+export interface MissionRecord {
+  version: typeof missionVersion
+  settings: Settings
+  equipment: Gear[]
+  plans: Plan[]
+}
+
+// Adapters can synchronize a versioned command record without importing browser UI.
+export interface MissionRepository {
+  load(): Promise<MissionRecord | null>
+  save(record: MissionRecord): Promise<void>
+  clear(): Promise<void>
+}
+
+export function replay(record: unknown): Mission {
+  if (!record || typeof record !== 'object') throw new Error('저장 형식을 읽을 수 없습니다.')
+  const { version, settings, equipment, plans } = record as MissionRecord
+  if (version !== missionVersion || !isSettings(settings) || !Array.isArray(equipment)
+    || !Array.isArray(plans) || plans.length > turns || !plans.every(isPlan)) {
+    throw new Error('지원하지 않거나 손상된 저장 데이터입니다.')
+  }
+  return plans.reduce(runTurn, createMission(settings, equipment))
+}
+
+export class LocalMissionRepository implements MissionRepository {
+  private readonly key = 'mission-mars-2050/practice'
+
+  private readonly storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+  constructor(storage: LocalMissionRepository['storage'] = () => localStorage) {
+    this.storage = storage
+  }
+
+  async load(): Promise<MissionRecord | null> {
+    const raw = this.storage().getItem(this.key)
+    if (raw === null) return null
+    const record: unknown = JSON.parse(raw)
+    replay(record)
+    return record as MissionRecord
+  }
+
+  async save(record: MissionRecord): Promise<void> {
+    this.storage().setItem(this.key, JSON.stringify(record))
+  }
+
+  async clear(): Promise<void> {
+    this.storage().removeItem(this.key)
+  }
+}

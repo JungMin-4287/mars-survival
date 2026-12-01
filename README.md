@@ -1,2 +1,42 @@
-# mars-survival
-중학생 화성 생존 과학 시뮬레이션 게임
+# MISSION MARS 2050
+
+중학교 1~3학년 과학 수업용 한국어 화성 생존 게임입니다. 탐사대원 4명, 장비 예산 1,000P, 5일씩 6턴으로 진행합니다. 같은 시드와 난이도를 쓰면 학급에서 동일한 출발 조건으로 전략을 비교할 수 있습니다. 학년 설정은 힌트에만 영향을 줍니다.
+
+## 실행 및 검증
+
+Node.js 22.16 이상이 필요합니다.
+
+```bash
+npm ci
+npm run dev
+npm test
+npm run build
+npx playwright install chromium
+npm run test:browser
+```
+
+`npm run test:browser`는 `dist/`를 로컬에서 제공하고 Chromium으로 실제 UI를 진행합니다. 시스템 Chromium을 사용하려면 `MARS_CHROMIUM=/usr/bin/chromium npm run test:browser`를 실행하세요. `MARS_KEEP_SCREENSHOTS=1`을 추가하면 임시 디렉터리에 화면을 저장합니다. 배포용 파일은 `dist/`에 생성됩니다.
+
+## 수업 진행
+
+1. 임무 설명 5분. 30일간 건강을 유지하면서 자원을 확보하고 과학 성과를 쌓는 것이 목표입니다.
+2. 장비 편성 10분. 팀별로 장비 구성과 남겨 둘 예산을 정합니다.
+3. 작전 30분. 관측 자료를 바탕으로 대응, 기지 운전, 탐사·정비를 조합합니다. 5일 뒤 자원 변화 예측을 살펴보고 선택을 확정합니다.
+4. 결과 분석 10분. 자원 그래프와 작전 기록을 비교하고 잘된 선택과 바꿀 선택을 하나씩 고릅니다.
+5. 공유 5분. 예를 들어 먼지 폭풍 속 태양광 운용과 원자력 보조 전략의 장단점을 설명합니다.
+
+결과는 브라우저에 자동 저장되고 JSON으로 다운로드하거나 인쇄할 수 있습니다. 같은 브라우저에서 다시 열면 마지막으로 실행한 턴 이후부터 재개합니다. 게임의 자원량 및 건강 점수는 교육용 가상 수치입니다. 과학 배경은 NASA의 [화성 개요](https://science.nasa.gov/mars/facts/), [화성의 먼지 폭풍](https://science.nasa.gov/solar-system/planets/mars/the-fact-and-fiction-of-martian-dust-storms/), [물 회수 시스템](https://www.nasa.gov/missions/station/iss-research/nasa-achieves-water-recovery-milestone-on-international-space-station/), [화성 산소 생산 실험 MOXIE](https://science.nasa.gov/mission/mars-2020-perseverance/moxie/)를 참고할 수 있습니다. MOXIE는 화성 대기의 이산화탄소에 고체산화물 전기분해를 적용한 실험이며 게임의 구매 장비는 저장된 물을 전기분해합니다.
+
+## 구조와 Firebase 확장 지점
+
+| 모듈 | 책임 |
+| --- | --- |
+| `src/catalog.ts` | 자원, 장비, 난이도 및 학년 정의 |
+| `src/events.ts` | 돌발 상황 32종, 대응 비용, 과학 설명, 시드 기반 추첨 |
+| `src/engine.ts` | 장비 예산 검사, 순수 턴 계산, 상태·점수 산정 |
+| `src/storage.ts` | 버전이 붙은 명령 기록, 재생 검증, 비동기 저장 인터페이스 |
+| `src/main.ts` / `src/visuals.ts` | 한국어 화면, 키보드 흐름, 기지 SVG, 자원 그래프 및 출력 |
+
+연습 모드는 `LocalMissionRepository`를 사용합니다. 2차 학급 모드에서는 인증된 학생과 학급 세션에 범위를 제한한 Firestore 구현체를 `MissionRepository`에 맞추어 주입할 수 있습니다. 턴 확정 시 세션 ID와 익명 UID를 경로에 사용하고, 명령 배열 길이를 턴 번호와 함께 트랜잭션으로 확인하면 재시도와 중복 제출을 처리할 수 있습니다. 명령 스키마 버전은 사건과 엔진 규칙을 함께 식별하므로 밸런스 변경 시 기존 기록을 유지할 재생 경로나 마이그레이션이 필요합니다.
+
+Firebase 인증, 승인 교사 권한, 세션, 실시간 현황, CSV, Firestore 보안 규칙 및 Emulator 테스트는 [2차 명세](PROJECT_SPEC.md#2차-개발--firebase-학급-모드)의 범위입니다. 1차 앱은 Firebase 설정과 외부 API 없이 실행됩니다.
