@@ -44,7 +44,10 @@ try {
     await page.keyboard.press('Escape')
     const config = { seed: 'ARES-2050', difficulty: 'training', grade: 1 }
     const equipment = ['reactor', 'recycler', 'rover', 'battery']
-    for (const item of equipment) await page.locator('#gear-' + item).click()
+    await page.locator('#gear-' + equipment[0]).click()
+    assert.equal(await page.locator('.construction-view .map-facility.constructing').count(), 1)
+    for (const item of equipment.slice(1)) await page.locator('#gear-' + item).click()
+    assert.equal(await page.locator('.construction-view .map-facility').count(), 4)
     assert.match(await page.locator('#budget-value').innerText(), /120/)
     assert.ok(await page.locator('#gear-electrolyzer').isDisabled())
     await page.screenshot({ path: join(output, `setup-${viewport.width}.png`), fullPage: true })
@@ -67,6 +70,23 @@ try {
       await fit()
       if (simulation.history.length === 0) await page.screenshot({ path: join(output, `operations-${viewport.width}.png`), fullPage: true })
       await page.locator('#advance').click()
+      if (simulation.history.length === 0) {
+        const progress = page.locator('#live-progress')
+        await page.waitForFunction(() => document.querySelector('#live-progress')?.value > 100)
+        assert.equal(await page.locator('.scene-live .live-vehicle').count(), 1)
+        await page.locator('#pause-live').click()
+        const paused = await progress.evaluate(element => element.value)
+        assert.equal(await page.locator('.scene-paused').count(), 1)
+        await page.waitForTimeout(200)
+        assert.equal(await progress.evaluate(element => element.value), paused)
+        await page.locator('#pause-live').click()
+        await page.waitForFunction(() => document.querySelector('[data-live-sol]')?.textContent === 'SOL 02')
+        await fit()
+        await page.screenshot({ path: join(output, `live-${viewport.width}.png`), fullPage: true })
+        await page.locator('#report-title').waitFor({ timeout: 15000 })
+      } else {
+        await page.locator('#finish-live').click()
+      }
       assert.match(await page.locator('#report-title').innerText(), /작전|보고/)
       assert.equal(await page.locator('.science > p').innerText(), incident.science)
       simulation = best.mission
@@ -116,6 +136,7 @@ try {
       await page.locator('#task').selectOption('rest')
       await page.locator('#policy').selectOption('recovery')
       await page.locator('#advance').click()
+      await page.locator('#finish-live').click()
       await page.locator('#continue').click()
       failure = next.state
     }

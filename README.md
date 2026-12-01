@@ -20,12 +20,12 @@ npm run test:browser
 ## 수업 진행
 
 1. 임무 설명 5분. 30일간 건강을 유지하면서 자원을 확보하고 과학 성과를 쌓는 것이 목표입니다.
-2. 장비 편성 10분. 팀별로 장비 구성과 남겨 둘 예산을 정합니다.
-3. 작전 30분. 관측 자료를 바탕으로 대응, 기지 운전, 탐사·정비를 조합합니다. 5일 뒤 자원 변화 예측을 살펴보고 선택을 확정합니다.
+2. 장비 편성 10분. 팀별로 장비 구성과 남겨 둘 예산을 정합니다. 장비를 편성하면 건설 미리보기에서 배치되는 모습을 확인할 수 있습니다.
+3. 작전 30분. 관측 자료를 바탕으로 대응, 기지 운전, 탐사·정비를 조합합니다. 5일 뒤 자원 변화 예측을 살펴보고 선택을 확정합니다. 관제 화면의 시계와 자원 계기에서 5일간의 변화를 재생합니다. 재생 중 멈추거나 바로 결과로 이동할 수 있고, 다음 결정 전에는 시간이 멈춥니다.
 4. 결과 분석 10분. 자원 그래프와 작전 기록을 비교하고 잘된 선택과 바꿀 선택을 하나씩 고릅니다.
 5. 공유 5분. 예를 들어 먼지 폭풍 속 태양광 운용과 원자력 보조 전략의 장단점을 설명합니다.
 
-결과는 브라우저에 자동 저장되고 JSON으로 다운로드하거나 인쇄할 수 있습니다. 같은 브라우저에서 다시 열면 마지막으로 실행한 턴 이후부터 재개합니다. 게임의 자원량 및 건강 점수는 교육용 가상 수치입니다. 과학 배경은 NASA의 [화성 개요](https://science.nasa.gov/mars/facts/), [화성의 먼지 폭풍](https://science.nasa.gov/solar-system/planets/mars/the-fact-and-fiction-of-martian-dust-storms/), [물 회수 시스템](https://www.nasa.gov/missions/station/iss-research/nasa-achieves-water-recovery-milestone-on-international-space-station/), [화성 산소 생산 실험 MOXIE](https://science.nasa.gov/mission/mars-2020-perseverance/moxie/)를 참고할 수 있습니다. MOXIE는 화성 대기의 이산화탄소에 고체산화물 전기분해를 적용한 실험이며 게임의 구매 장비는 저장된 물을 전기분해합니다.
+결과는 브라우저에 자동 저장되고 JSON으로 다운로드하거나 인쇄할 수 있습니다. 같은 브라우저에서 다시 열면 마지막으로 확정한 턴 이후부터 재개합니다. 하루별 계기 변화는 턴 계산 결과를 보여 주는 시각화입니다. 게임의 자원량 및 건강 점수는 교육용 가상 수치입니다. 과학 배경은 NASA의 [화성 개요](https://science.nasa.gov/mars/facts/), [화성의 먼지 폭풍](https://science.nasa.gov/solar-system/planets/mars/the-fact-and-fiction-of-martian-dust-storms/), [물 회수 시스템](https://www.nasa.gov/missions/station/iss-research/nasa-achieves-water-recovery-milestone-on-international-space-station/), [화성 산소 생산 실험 MOXIE](https://science.nasa.gov/mission/mars-2020-perseverance/moxie/)를 참고할 수 있습니다. MOXIE는 화성 대기의 이산화탄소에 고체산화물 전기분해를 적용한 실험이며 게임의 구매 장비는 저장된 물을 전기분해합니다.
 
 ## 구조와 Firebase 확장 지점
 

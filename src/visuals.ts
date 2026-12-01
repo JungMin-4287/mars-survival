@@ -25,45 +25,71 @@ const locations: Record<Gear, [number, number]> = {
   reactor: [460, 179], battery: [145, 276], rover: [515, 253], shield: [349, 240],
 }
 
-export function baseScene(build: Gear[], incident?: Incident) {
+export interface SceneOptions {
+  instance?: string
+  constructing?: Gear
+  running?: boolean
+  durability?: Mission['durability']
+  day?: number
+  activity?: string
+}
+
+export function baseScene(build: Gear[], incident?: Incident, options: SceneOptions = {}) {
+  const prefix = options.instance ?? 'base'
   const markers = build.map(id => {
     const [x, y] = locations[id]
-    return `<g transform="translate(${x} ${y})" stroke="#d8c0a3" stroke-width="1.4" stroke-linejoin="round"><title>${equipment[id].name}</title>${modules[id]}</g>`
+    const name = equipment[id].name
+    const durability = options.durability?.[id]
+    const status = durability === undefined ? '설치됨' : durability === 0 ? '정지' : `${durability}%`
+    return `<g transform="translate(${x} ${y})" class="map-facility ${id === options.constructing ? 'constructing' : ''} ${durability === 0 ? 'offline' : ''}" stroke="#f4dbb7" stroke-width="1.6" stroke-linejoin="round">
+      <title>${name} · ${status}</title>
+      <path class="build-pad" d="M-15 29 28 13 75 27 31 45Z"/>
+      <g class="facility-body">${modules[id]}<circle class="facility-light" cx="4" cy="28" r="2" fill="#d2f8ab" stroke="none"/></g>
+      <g class="build-beam" aria-hidden="true"><path d="M-7 6 56-12 70 27 31 45Z"/><path d="M-7 6 31 25 56-12M31 25v20"/></g>
+    </g>`
   }).join('')
   const dust = incident?.type === 'dust'
     ? '<g fill="none" stroke="#efb090" opacity=".45"><path d="M30 88q120-29 238 4t325-13M85 117q124-23 218 9t340-16M12 148q88-20 210-7"/></g>' : ''
-  return `<div class="scene">
-  <svg viewBox="0 0 660 362" role="img" aria-labelledby="scene-title">
-    <title id="scene-title">화성의 붉은 지형에 위치한 아레스 기지${build.length ? ' 및 선택한 장비' : ''}</title>
+  const pads = Object.entries(locations).filter(([id]) => !build.includes(id as Gear)).map(([, [x, y]]) =>
+    `<path transform="translate(${x} ${y})" d="M-15 29 28 13 75 27 31 45Z" class="empty-pad"/>`).join('')
+  return `<div class="scene ${options.running ? 'scene-live' : ''} ${incident?.type === 'dust' ? 'scene-dust' : ''}">
+  <svg viewBox="0 0 660 362" role="img" aria-labelledby="${prefix}-scene-title">
+    <title id="${prefix}-scene-title">화성의 붉은 지형에 위치한 아레스 기지${build.length ? ' 및 선택한 장비' : ''}</title>
     <defs>
-      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#211d29"/><stop offset="1" stop-color="#bc6b57"/></linearGradient>
-      <linearGradient id="terrain" x2=".15" y2="1"><stop stop-color="#a25642"/><stop offset="1" stop-color="#46282a"/></linearGradient>
-      <linearGradient id="shell" x2="0" y2="1"><stop stop-color="#e0c3a3"/><stop offset="1" stop-color="#79685e"/></linearGradient>
-      <radialGradient id="glow"><stop stop-color="#ffd7a5" stop-opacity=".54"/><stop offset="1" stop-color="#ffac83" stop-opacity="0"/></radialGradient>
-      <pattern id="grid" width="27" height="27" patternUnits="userSpaceOnUse"><path d="M0 27V0h27" fill="none" stroke="#efbfb3" opacity=".14"/></pattern>
+      <linearGradient id="${prefix}-sky" x2="0" y2="1"><stop stop-color="#211d29"/><stop offset="1" stop-color="#bc6b57"/></linearGradient>
+      <linearGradient id="${prefix}-terrain" x2=".15" y2="1"><stop stop-color="#a25642"/><stop offset="1" stop-color="#46282a"/></linearGradient>
+      <linearGradient id="${prefix}-shell" x2="0" y2="1"><stop stop-color="#e0c3a3"/><stop offset="1" stop-color="#79685e"/></linearGradient>
+      <radialGradient id="${prefix}-glow"><stop stop-color="#ffd7a5" stop-opacity=".54"/><stop offset="1" stop-color="#ffac83" stop-opacity="0"/></radialGradient>
+      <pattern id="${prefix}-grid" width="27" height="27" patternUnits="userSpaceOnUse"><path d="M0 27V0h27" fill="none" stroke="#efbfb3" opacity=".14"/></pattern>
     </defs>
-    <path d="M0 0h660v185H0Z" fill="url(#sky)"/>
-    <circle cx="515" cy="93" r="110" fill="url(#glow)"/><circle cx="515" cy="93" r="29" fill="#ffd4aa" opacity=".72"/>
+    <path d="M0 0h660v185H0Z" fill="url(#${prefix}-sky)"/>
+    <circle cx="515" cy="93" r="110" fill="url(#${prefix}-glow)"/><circle cx="515" cy="93" r="29" fill="#ffd4aa" opacity=".72"/>
     <g fill="#ffe7d5" opacity=".63"><circle cx="84" cy="67" r="1"/><circle cx="167" cy="48" r="1"/><circle cx="316" cy="73" r="1"/><circle cx="376" cy="49" r="1"/><circle cx="427" cy="86" r="1"/><circle cx="599" cy="62" r="1"/></g>
     <path d="M0 167 66 133l23 5 39-39 26 4 41 42 51 13 66-24 35 13 44-15 23 16 75-10 39 11 52-42 27 9 53 31v58H0Z" fill="#6f3b3e"/>
     <path d="m0 169 85-16 40-42 26-8-20 29 40 18 37 40-116 4Zm440 17 87-28 54-40 26-2-29 20 17 12 65 11v40Z" fill="#8d4944"/>
-    <path d="M0 193q170-28 330-14t330-8v191H0Z" fill="url(#terrain)"/>
+    <path d="M0 193q170-28 330-14t330-8v191H0Z" fill="url(#${prefix}-terrain)"/>
     <path d="M0 206q126-22 234-11l-105 36L0 260m660-67q-107 8-131 33l131-8M0 299l86-20 46 9-95 36-37 2m660-52-105 1-46 25 151-5M0 356l153-29 115 7-30 28m197 0 79-22 146 5" fill="#532e31" opacity=".7"/>
-    <path d="M0 0h660v362H0Z" fill="url(#grid)"/>
+    <path d="M0 0h660v362H0Z" fill="url(#${prefix}-grid)"/>
     <path d="M203 273 303 225 447 255 350 304Z" fill="#271d23" opacity=".48"/>
+    <path class="supply-network" d="M128 269 184 288 311 264 412 269 519 283 M316 259 465 201 M272 214 313 253 M210 247 313 253" fill="none" stroke="#f7c285" stroke-width="2" stroke-dasharray="4 6" opacity=".55"/>
+    ${pads}
     <path d="M62 316q170-60 274-62t249 56" fill="none" stroke="#c58365" stroke-width="2" stroke-dasharray="5 7" opacity=".66"/>
     <path d="M247 242 284 220h98l39 22-66 40h-64Z" fill="#59484a" stroke="#ae8b75" stroke-width="2"/>
-    <path d="M275 210q1-18 25-26h55q22 8 22 23v32q-8 16-27 18h-52q-23-5-23-21Z" fill="url(#shell)" stroke="#ead4b6" stroke-width="2"/>
+    <path d="M275 210q1-18 25-26h55q22 8 22 23v32q-8 16-27 18h-52q-23-5-23-21Z" fill="url(#${prefix}-shell)" stroke="#ead4b6" stroke-width="2"/>
     <path d="M291 188q-14 14 0 27h68q15-14 1-26m-69 26v38m68-39v39" fill="none" stroke="#6d5b57" stroke-width="2"/>
     <path d="M299 225h52v12h-52Z" fill="#22333d" stroke="#c6ab8f"/><path d="M304 229h11m6 0h9m7 0h9" stroke="#8be4ed" stroke-width="3"/>
     <path d="M375 220h29v17h-29z M302 184v-24h15m-8 0v-18" fill="none" stroke="#e7cdb2" stroke-width="2"/>
     <path d="M295 152q14 14 29 0Z" fill="#c7a78b"/><circle cx="309" cy="142" r="3" fill="#ff966d"/>
     <path d="M245 250h-19m19 3h-14m177-15 16 7m-16-2 12 6" stroke="#dcc3a9" opacity=".7"/>
-    ${markers}${dust}
+    ${markers}
+    <g class="base-ray" fill="none" stroke="#ffdeac" opacity=".55"><path d="M292 154q17-20 34 0m-41-7q24-31 48 0m-54-9q30-41 60 0"/></g>
+    <g class="live-vehicle" fill="#f9ba76" stroke="#28232a" stroke-width="1.7"><path d="M-13 1 8-5l11 6-20 6Z"/><path d="M-13 1v7l12 6 20-6V1L-1 7Z"/><circle cx="-8" cy="11" r="3"/><circle cx="12" cy="10" r="3"/><path d="M1 3v-9l7-3" fill="none" stroke="#ffe9ae"/><path d="M20 4l19 2-16 4Z" fill="#ffd38e" stroke="none" opacity=".65"/></g>
+    ${dust}
     <path d="M22 41V24h17m582 0h17v17M22 321v17h17m582 0h17v-17" fill="none" stroke="#ffc094" stroke-width="2" opacity=".75"/>
   </svg>
   <div class="scene-label"><span class="signal" aria-hidden="true"></span> 아레스 기지 <span>· UTOPIA PLANITIA</span></div>
-  <div class="scene-status">${incident ? sectors[incident.type].icon + ' ' + sectors[incident.type].name + ' 관측' : '기지 원격 영상'}</div>
+  <div class="scene-status">${options.running ? '<span class="signal"></span> 실시간 가동' : incident ? sectors[incident.type].icon + ' ' + sectors[incident.type].name + ' 관측' : '기지 원격 영상'}</div>
+  ${options.day !== undefined ? `<div class="scene-clock"><strong data-live-sol>SOL ${String(options.day).padStart(2, '0')}</strong><span data-live-activity>${options.activity ?? '대기'}</span></div>` : ''}
   </div>`
 }
 

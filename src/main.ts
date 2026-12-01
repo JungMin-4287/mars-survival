@@ -18,6 +18,11 @@ let plan: Plan = { ...defaultPlan }
 let message = ''
 let showDebrief = false
 let pending = false
+let constructing: Gear | undefined
+let live: { destination: Mission; elapsed: number; paused: boolean; lastFrame: number; frame: number } | null = null
+const dayDuration = 1650
+const turnDuration = dayDuration * daysPerTurn
+const activity = ['발전 및 생명 유지 설비 가동', '위기 대응 작전', '탐사·정비 작업', '가동 자원 생산 및 회수', '승무원 보급 및 상태 점검']
 const metricIds = Object.keys(metrics) as Metric[]
 const escape = (text: string) => text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
 const signed = (value: number) => value > 0 ? `+${value}` : value < 0 ? `−${Math.abs(value)}` : '0'
@@ -35,7 +40,7 @@ function optionList<T extends string>(items: readonly T[], current: T, name: (id
 function header() {
   return `<header class="top"><div class="top-inner">
     <div class="brand"><img src="./mars.svg" width="42" height="42" alt=""><div>MISSION MARS <b>2050</b><small>화성 생존 과학 시뮬레이션</small></div></div>
-    <div class="top-actions"><span class="mode"><span class="signal" aria-hidden="true"></span> 연습 모드</span><button id="help" class="quiet" type="button">도움말</button>${mission ? '<button id="reset" class="quiet" type="button">새 임무</button>' : ''}</div>
+    <div class="top-actions"><span class="mode"><span class="signal" aria-hidden="true"></span> 연습 모드</span><button id="help" class="quiet" type="button">도움말</button>${mission && !live ? '<button id="reset" class="quiet" type="button">새 임무</button>' : ''}</div>
   </div></header>`
 }
 
@@ -43,7 +48,7 @@ function setup() {
   const budget = initialBudget - build.reduce((sum, id) => sum + equipment[id].price, 0)
   return `<section class="hero">
     <div class="intro"><p class="eyebrow">아레스 탐사대 · 화성 2050</p><h1 id="page-title" tabindex="-1">화성에서<br><em>30일을 버텨라.</em></h1><p>탐사대원 4명의 생존이 당신의 결정에 달려 있습니다. 한정된 예산으로 기지를 보강하고, 5일마다 생존과 탐사 사이의 균형을 잡으세요.</p><div class="brief-stats"><span><b>4명</b>탐사대</span><span><b>30일</b>임무 기간</span><span><b>6턴</b>작전 주기</span></div></div>
-    ${baseScene(build)}
+    ${baseScene(build, undefined, { constructing, day: 0, activity: '기지 건설 준비' })}
   </section>
   <section class="setup-panel panel" aria-labelledby="settings-title">
     <div><p class="eyebrow">임무 준비</p><h2 id="settings-title">작전 설정</h2></div>
@@ -54,11 +59,12 @@ function setup() {
   </section>
   <section class="loadout" aria-labelledby="gear-title"><div class="section-title"><div><p class="eyebrow">장비 편성</p><h2 id="gear-title">기지 보강 장비</h2></div><div class="budget"><span>남은 예산</span><strong id="budget-value">${budget.toLocaleString('ko-KR')} <small>P</small></strong></div></div>
     <p class="muted">기본 생명 유지 설비와 비축 자원이 제공됩니다. 남긴 예산은 위기 대응, 정비 및 예비 물자에 사용할 수 있습니다.</p>
+    <div class="build-layout"><aside class="construction-view" aria-label="장비 배치 미리보기">${baseScene(build, undefined, { constructing, instance: 'construction' })}</aside>
     <div class="gear-grid">${gearIds.map(id => {
       const item = equipment[id]
       const installed = build.includes(id)
       return `<article class="gear-card ${installed ? 'installed' : ''}"><div class="gear-image">${gearArt(id)}</div><h3>${item.name}</h3><p>${item.effect}</p><p class="muted">${item.limit}</p><button id="gear-${id}" data-gear="${id}" aria-pressed="${installed}" aria-label="${item.name} · ${item.price}포인트" ${disabled(!installed && item.price > budget)}><span>${installed ? '✓ 편성됨' : item.price > budget ? '예산 부족' : '+ 장비 편성'}</span><b>${item.price} P</b></button></article>`
-    }).join('')}</div>
+    }).join('')}</div></div>
   </section>
   <div class="launch panel"><div><strong>${build.length}개 장비 편성</strong><p>임무 시작 후 장비 구성은 고정됩니다.</p></div><button class="primary" id="start">화성 임무 시작 <span aria-hidden="true">→</span></button></div>`
 }
@@ -69,7 +75,7 @@ function telemetry(current: Mission) {
     const value = current.resources[id]
     const ratio = value / cap[id]
     const warning = id === 'science' ? '' : value === 0 ? '고갈' : ratio <= 0.2 ? '위험' : ''
-    return `<div class="metric" style="--series:${metrics[id].color}"><span><i aria-hidden="true">${metrics[id].icon}</i> ${metrics[id].name}</span><strong>${value} <small>${metrics[id].unit}</small></strong><meter min="0" max="${cap[id]}" value="${value}" aria-label="${metrics[id].name} 저장량"></meter>${warning ? `<b class="warning">${warning}</b>` : ''}</div>`
+    return `<div class="metric" data-metric="${id}" style="--series:${metrics[id].color}"><span><i aria-hidden="true">${metrics[id].icon}</i> ${metrics[id].name}</span><strong>${value} <small>${metrics[id].unit}</small></strong><meter min="0" max="${cap[id]}" value="${value}" aria-label="${metrics[id].name} 저장량"></meter>${id === 'science' ? '' : `<b class="warning" ${warning ? '' : 'hidden'}>${warning || '위험'}</b>`}</div>`
   }).join('')}</section>`
 }
 
@@ -109,7 +115,7 @@ function operations(current: Mission) {
   const hint = settings.grade === 1 ? '예상 변화에서 줄어드는 자원을 확인하고 부족하면 절약 운전이나 예비 물자 인출을 검토하세요.'
     : settings.grade === 2 ? '비용이 0P여도 전력·물·건강을 사용할 수 있습니다. 같은 대응에 운전 계획을 바꿔 순변화를 비교하세요.'
       : '환경 피해에는 난이도와 차폐가 반영됩니다. 발전, 필수 전력, 대응, 작업, 추가 장비 순으로 계산하며 경계값에서 생산이 줄어듭니다.'
-  return `<div class="ops-layout"><div class="ops-left">${baseScene(build, incident)}${equipmentStatus(current)}</div>
+  return `<div class="ops-layout">
   <section class="panel operations" aria-labelledby="incident-title">
     <p class="eyebrow"><span aria-hidden="true">${sector.icon}</span> ${sector.name} · 현장 관측</p>
     <h2 id="incident-title">${incident.title}</h2><p>${incident.observation}</p>
@@ -131,9 +137,82 @@ function operations(current: Mission) {
 
 function playing(current: Mission) {
   const elapsed = current.history.length * daysPerTurn
-  return `<div class="section-title"><div><p class="eyebrow">기지 작전실 · ${difficulties[settings.difficulty].name}</p><h1 id="page-title" tabindex="-1">${showDebrief ? `${elapsed}일차 작전 완료` : `${elapsed + 1}–${elapsed + daysPerTurn}일차 작전`}</h1></div>
+  const incident = current.status === 'playing' && !showDebrief ? currentIncident(current) : undefined
+  const timeDay = live ? elapsed + 1 : elapsed
+  return `<div class="section-title"><div><p class="eyebrow">기지 작전실 · ${difficulties[settings.difficulty].name}</p><h1 id="page-title" tabindex="-1">${live ? '기지 실시간 가동' : showDebrief ? `${elapsed}일차 작전 완료` : `${elapsed + 1}–${elapsed + daysPerTurn}일차 작전`}</h1></div>
     <div class="budget"><span>작전 예산</span><strong>${current.budget} <small>P</small></strong></div></div>
-    ${progress(current)}${telemetry(current)}${showDebrief ? debrief(current.history.at(-1)!, settings.grade) : operations(current)}`
+    ${progress(current)}
+    ${baseScene(build, incident, { running: !!live, day: timeDay, activity: live ? activity[0] : showDebrief ? '작전 종료 · 기지 점검' : '시간 정지 · 위기 대응 대기', durability: current.durability })}
+    ${telemetry(current)}
+    ${live ? `<section class="panel live-controls" aria-label="실시간 작전 제어">
+      <div><h2>5일간의 기지 변화</h2><p>하루씩 진행하며 작전 결과를 표시합니다.</p></div>
+      <progress id="live-progress" max="${turnDuration}" value="0" aria-label="5일 작전 진행"></progress>
+      <div class="result-actions"><button id="pause-live" type="button">시간 멈춤</button><button id="finish-live" type="button">작전 결과 바로 보기</button></div>
+    </section>` : `<div class="command-layout">${showDebrief ? debrief(current.history.at(-1)!, settings.grade) : operations(current)}${equipmentStatus(current)}</div>`}`
+}
+
+function drawLive() {
+  if (!live || !mission) return
+  const elapsed = live.elapsed
+  const day = Math.min(daysPerTurn - 1, Math.floor(elapsed / dayDuration))
+  const phase = elapsed / turnDuration
+  const date = mission.history.length * daysPerTurn + day + 1
+  app.querySelector('[data-live-sol]')!.textContent = `SOL ${String(date).padStart(2, '0')}`
+  app.querySelector('[data-live-activity]')!.textContent = activity[day]
+  app.querySelector<HTMLProgressElement>('#live-progress')!.value = elapsed
+  for (const id of metricIds) {
+    const element = app.querySelector<HTMLElement>(`[data-metric="${id}"]`)!
+    const origin = mission.resources[id]
+    const target = live.destination.resources[id]
+    const value = Math.round(origin + (target - origin) * phase)
+    element.querySelector('strong')!.firstChild!.nodeValue = `${value} `
+    element.querySelector<HTMLMeterElement>('meter')!.value = value
+    const label = element.querySelector<HTMLElement>('.warning')
+    if (label) {
+      label.hidden = value / limits(mission)[id] > .2
+      label.textContent = value === 0 ? '고갈' : '위험'
+    }
+  }
+}
+
+function finishTurn() {
+  if (!live || !record) return
+  cancelAnimationFrame(live.frame)
+  mission = live.destination
+  live = null
+  showDebrief = true
+  render('report-title')
+}
+
+function animateTurn(timestamp: number) {
+  if (!live || live.paused) return
+  if (live.lastFrame) live.elapsed += Math.min(timestamp - live.lastFrame, 80)
+  live.lastFrame = timestamp
+  if (live.elapsed >= turnDuration) {
+    finishTurn()
+    return
+  }
+  drawLive()
+  live.frame = requestAnimationFrame(animateTurn)
+}
+
+function startTurn(destination: Mission) {
+  live = { destination, paused: false, elapsed: 0, lastFrame: 0, frame: 0 }
+  render('page-title')
+  live.frame = requestAnimationFrame(animateTurn)
+}
+
+function toggleTime(button: HTMLButtonElement) {
+  if (!live) return
+  live.paused = !live.paused
+  app.querySelector('.scene')?.classList.toggle('scene-paused', live.paused)
+  button.textContent = live.paused ? '시간 다시 흐르게' : '시간 멈춤'
+  button.setAttribute('aria-pressed', String(live.paused))
+  if (live.paused) cancelAnimationFrame(live.frame)
+  else {
+    live.lastFrame = 0
+    live.frame = requestAnimationFrame(animateTurn)
+  }
 }
 
 function result(current: Mission) {
@@ -199,6 +278,8 @@ async function reset() {
     render('reset')
     return
   }
+  if (live) cancelAnimationFrame(live.frame)
+  live = null
   record = null
   mission = null
   showDebrief = false
@@ -244,8 +325,10 @@ app.addEventListener('click', async event => {
   try {
     const gear = button.dataset.gear as Gear | undefined
     if (gear) {
+      constructing = build.includes(gear) ? undefined : gear
       build = build.includes(gear) ? build.filter(id => id !== gear) : [...build, gear]
       render(button.id)
+      constructing = undefined
     }
     if (button.id === 'help') app.querySelector<HTMLDialogElement>('#help-dialog')?.showModal()
     if (button.id === 'reset' || button.id === 'retry') app.querySelector<HTMLDialogElement>('#reset-dialog')?.showModal()
@@ -263,12 +346,13 @@ app.addEventListener('click', async event => {
       render('page-title')
     }
     if (button.id === 'advance' && mission && record) {
-      mission = runTurn(mission, plan)
+      const destination = runTurn(mission, plan)
       record = { ...record, plans: [...record.plans, { ...plan }] }
       await persist(record)
-      showDebrief = true
-      render('report-title')
+      startTurn(destination)
     }
+    if (button.id === 'pause-live') toggleTime(button)
+    if (button.id === 'finish-live') finishTurn()
     if (button.id === 'continue') {
       showDebrief = false
       plan = { ...defaultPlan }
