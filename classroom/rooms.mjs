@@ -1,3 +1,4 @@
+import {commandSignature} from './sign.mjs'
 export const rooms = Array.from({length:21}, (_, i) => (1 + Math.floor(i/7)) + '-' + (1 + i%7))
 const states = ['waiting','running','paused','ended']
 const transitions = {waiting:['waiting','running'],running:['running','paused','ended'],paused:['paused','running','ended'],ended:['ended','waiting']}
@@ -13,7 +14,13 @@ export async function roomApi(req,env) {
   const url = new URL(req.url)
   const admin = url.pathname.startsWith('/api/control/')
   if (!env.MISSION_CONTROL_KEY || !env.BUCKET) return json({error:'서비스 연결 대기'},503)
-  if (admin && req.headers.get('authorization') !== 'Bearer '+env.MISSION_CONTROL_KEY) return json({},403)
+  if (admin && req.headers.get('authorization') !== 'Bearer '+env.MISSION_CONTROL_KEY) {
+    const [expiry,signature]=(req.headers.get('X-Mars-Control') || '').split('.')
+    const expires=Number(expiry)
+    if (!Number.isSafeInteger(expires) || expires<Date.now() || expires>Date.now()+30000) return json({},403)
+    const expected=await commandSignature(env.MISSION_CONTROL_KEY,expires,req.method,url.pathname,await req.clone().text())
+    if (signature!==expected) return json({},403)
+  }
   const id = url.pathname.split('/').pop()
   if (!rooms.includes(id)) return json({},404)
   const code = await accessCode(env.MISSION_CONTROL_KEY,id)

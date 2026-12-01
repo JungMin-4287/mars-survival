@@ -40,3 +40,9 @@ npm run test:browser
 연습 모드는 `LocalMissionRepository`를 사용합니다. 2차 학급 모드에서는 인증된 학생과 학급 세션에 범위를 제한한 Firestore 구현체를 `MissionRepository`에 맞추어 주입할 수 있습니다. 턴 확정 시 세션 ID와 익명 UID를 경로에 사용하고, 명령 배열 길이를 턴 번호와 함께 트랜잭션으로 확인하면 재시도와 중복 제출을 처리할 수 있습니다. 명령 스키마 버전은 사건과 엔진 규칙을 함께 식별하므로 밸런스 변경 시 기존 기록을 유지할 재생 경로나 마이그레이션이 필요합니다.
 
 Firebase 인증, 승인 교사 권한, 세션, 실시간 현황, CSV, Firestore 보안 규칙 및 Emulator 테스트는 [2차 명세](PROJECT_SPEC.md#2차-개발--firebase-학급-모드)의 범위입니다. 1차 앱은 Firebase 설정과 외부 API 없이 실행됩니다.
+
+## Firebase 학급 채널 연결
+
+Firebase Hosting에서는 웹 설정을 `/__/firebase/init.json`에서 가져옵니다. 교사 화면은 `/teacher`이며 21개 채널을 선택할 수 있습니다. Authentication에서 Google과 익명 로그인을 활성화하고 기본 Firestore 데이터베이스를 생성합니다. 교사 Google 로그인 후 표시되는 UID를 확인하고 프로젝트 관리자가 `teachers/{UID}` 문서를 만듭니다. 각 교사의 채널 목록은 본인만 읽으며 학생은 무작위 참여 링크로 해당 수업의 운영 상태를 구독합니다. 개인 게임 기록은 이 버전에서 기기에 저장됩니다.
+
+`npm run test:firebase`로 Firestore Emulator에서 권한을 검사하고, `npm run build` 후 `npx firebase deploy --only firestore,hosting --project PROJECT_ID`로 배포합니다.

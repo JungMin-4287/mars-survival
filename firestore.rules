@@ -1,0 +1,35 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function google(uid) { return signed() && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'google.com'; }
+    function teacher(uid) { return google(uid) && exists(/databases/$(db)/documents/teachers/$(uid)); }
+    match /teachers/{uid} {
+      allow get: if google(uid);
+      match /channels/{id} {
+        allow get: if teacher(uid);
+        allow create: if teacher(uid) && id.matches('[1-3]-[1-7]') && request.resource.data.keys().hasOnly(['code']) && request.resource.data.code.matches('[0-9a-f]{32}')
+          && getAfter(/databases/$(db)/documents/sessions/$(request.resource.data.code)).data.owner == uid;
+      }
+    }
+    match /sessions/{code} {
+      function valid(s) {
+        return s.keys().hasAll(['owner','id','state','speed','note','rev','session'])
+          && s.keys().hasOnly(['owner','id','state','speed','note','rev','session'])
+          && s.id.matches('[1-3]-[1-7]') && s.speed in [0.5,1,2] && s.note is string && s.note.size() <= 150 && s.rev is int && s.session is int;
+      }
+      function transition(a,b) {
+        return (a == b || (a=='waiting' && b=='running') || (a=='running' && b in ['paused','ended'])
+          || (a=='paused' && b in ['running','ended']) || (a=='ended' && b=='waiting'));
+      }
+      allow get: if signed() && (request.auth.token.firebase.sign_in_provider == 'anonymous' || teacher(resource.data.owner));
+      allow create: if teacher(request.resource.data.owner) && valid(request.resource.data) && code.matches('[0-9a-f]{32}')
+        && getAfter(/databases/$(db)/documents/teachers/$(request.auth.uid)/channels/$(request.resource.data.id)).data.code == code
+        && request.resource.data.state=='waiting' && request.resource.data.rev==0 && request.resource.data.session==1;
+      allow update: if teacher(resource.data.owner) && valid(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','rev','session','speed','note'])
+        && transition(resource.data.state,request.resource.data.state) && request.resource.data.rev==resource.data.rev+1
+        && request.resource.data.session==resource.data.session+(resource.data.state=='ended' && request.resource.data.state=='waiting' ? 1 : 0);
+    }
+  }
+}

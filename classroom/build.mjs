@@ -11,5 +11,6 @@ if (admin) {
   code = await readFile('classroom/rooms.mjs','utf8')
   code += '\nconst files='+JSON.stringify(files)+';\n'+await readFile('classroom/game-worker.mjs','utf8')
 }
+code = (await readFile('classroom/sign.mjs','utf8'))+'\n'+code.replace("import {commandSignature} from './sign.mjs'", '')
 await mkdir('dist/server',{recursive:true})
 await writeFile('dist/server/index.js',code)

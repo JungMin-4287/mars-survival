@@ -1,5 +1,5 @@
 import './styles.css'
-import { roomId, room, connected, syncRoom } from './classroom.ts'
+import { firebaseHosted, roomId, room, connected, syncRoom } from './classroom.ts'
 import { difficulties, equipment, gearIds, metrics, supplies } from './catalog.ts'
 import type { Effects, Gear, Metric } from './catalog.ts'
 import { createMission, currentIncident, daysPerTurn, defaultPlan, initialBudget, isSettings, limits, missionVersion, policies, runTurn, score, tasks, turns } from './engine.ts'
@@ -382,7 +382,7 @@ async function init() {
     }
     repository = new LocalMissionRepository(undefined, 'mission-mars-2050/class/'+room.id+'/'+room.session)
     settings = { ...settings, grade: Number(room.id[0]) as Settings['grade'], seed: 'ARES-'+room.session }
-    setInterval(() => void syncRoom(), 2500)
+    if (!firebaseHosted) setInterval(() => void syncRoom(), 2500)
   }
   try {
     record = await repository.load()
