@@ -1,5 +1,5 @@
 export const roomId = new URLSearchParams(location.search).get('room')
-export interface Room { id:string; state:'waiting'|'running'|'paused'|'ended'; speed:number; note:string; session:number }
+export interface Room { id:string; state:'waiting'|'running'|'paused'|'ended'; speed:number; note:string; session:number; surveyed?:number[] }
 export let room: Room | null = null
 export let connected = false
 export const firebaseHosted = /\.(web\.app|firebaseapp\.com)$/.test(location.hostname)
@@ -34,7 +34,9 @@ function apply(updated:Room|null) {
   const app = document.querySelector<HTMLElement>('#app')!
   if (updated && roomId) {
     if (room && updated.session!==room.session) {location.reload();return}
+    const previousAtlas = room?.surveyed?.join(',')
     room=updated
+    if (previousAtlas !== room.surveyed?.join(',')) document.dispatchEvent(new Event('mars-atlas'))
     connected=true
     label.textContent=roomId[0]+'학년 '+roomId[2]+'반 · '+states[room.state]
     notice.textContent=room.note
@@ -49,4 +51,20 @@ function apply(updated:Room|null) {
 export function syncRoom() {
   if (!request) request=read().finally(()=>{request=undefined})
   return request
+}
+
+export async function shareSurvey(plot:number) {
+  if (!roomId || !connected || !room || room.state !== 'running') return
+  if (firebaseHosted) {
+    const {contributeSurvey} = await import('./firebaseClassroom')
+    await contributeSurvey(location.hash.slice(1), room.session, plot)
+    return
+  }
+  const session = room.session
+  for (let attempt=0; attempt<3; attempt++) {
+    const response = await fetch('/api/survey/'+roomId,{method:'POST',headers:{'Content-Type':'application/json','X-Room-Code':location.hash.slice(1)},body:JSON.stringify({plot,session}),signal:AbortSignal.timeout(4500)})
+    if (response.ok) {apply(await response.json());return}
+    if (response.status!==409) break
+  }
+  throw Error('학급 탐사 지도 전송을 다시 시도하세요.')
 }

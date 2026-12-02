@@ -1,5 +1,6 @@
 import { difficulties, equipment, gearIds, grades, metrics, supplies } from './catalog.ts'
 import type { Difficulty, Effects, Gear, Grade, Metric, Supply } from './catalog.ts'
+import { isPlot, validLayout, zone } from './terrain.ts'
 import { eventSchedule } from './events.ts'
 
 export const turns = 6
@@ -28,6 +29,7 @@ export interface Plan {
   response: number
   gear: Gear
   supply: Supply
+  survey?: number
 }
 export const defaultPlan: Plan = { policy: 'balanced', task: 'lab', response: -1, gear: 'solar', supply: 'oxygen' }
 export type Resources = Record<Metric, number>
@@ -46,6 +48,7 @@ export interface History {
 export interface Mission {
   settings: Settings
   budget: number
+  layout?: (Gear | null)[]
   resources: Resources
   durability: Partial<Record<Gear, number>>
   history: History[]
@@ -71,20 +74,32 @@ export function isPlan(value: unknown): value is Plan {
   if (!value || typeof value !== 'object') return false
   const { policy, task, response, gear, supply } = value as Plan
   return owns(policies, policy) && owns(tasks, task) && Number.isInteger(response)
-    && gearIds.includes(gear) && supplies.includes(supply)
+    && gearIds.includes(gear) && supplies.includes(supply) && ((value as Plan).survey === undefined || isPlot((value as Plan).survey))
 }
 
-export function createMission(settings: Settings, build: readonly Gear[]): Mission {
+export function createMission(settings: Settings, build: readonly Gear[], layout?: (Gear | null)[]): Mission {
   if (!isSettings(settings) || !Array.isArray(build) || build.some(id => !gearIds.includes(id))
     || new Set(build).size !== build.length) throw new Error('임무 설정 또는 장비 구성이 올바르지 않습니다.')
+  if (layout && !validLayout(layout, build)) throw new Error('기지 배치가 올바르지 않습니다.')
   const budget = initialBudget - build.reduce((sum: number, id: Gear) => sum + equipment[id].price, 0)
   if (budget < 0) throw new Error('장비 구매 예산을 초과했습니다.')
   const resources = { ...initial }
   for (const id of supplies) resources[id] = Math.round(initial[id] * difficulties[settings.difficulty].stock)
   return {
-    settings: { ...settings }, budget, resources, status: 'playing', history: [],
+    ...(layout ? { layout: [...layout] } : {}), settings: { ...settings }, budget, resources, status: 'playing', history: [],
     durability: Object.fromEntries(build.map(id => [id, 100])),
   }
+}
+
+export interface Expansion { turn: number; plot: number; gear: Gear }
+export function expandBase(current: Mission, order: Expansion): Mission {
+  if (!order || order.turn !== current.history.length || current.status !== 'playing' || !isPlot(order.plot) || !gearIds.includes(order.gear)) throw Error('유효한 건설 명령이 아닙니다.')
+  const layout = current.layout ? [...current.layout] : Array.from({length:8}, (_,i) => (Object.keys(current.durability) as Gear[])[i] ?? null)
+  if (layout[order.plot] || layout.includes(order.gear)) throw Error('빈 구역에 새 종류의 시설을 지으세요.')
+  const budget = current.budget - equipment[order.gear].price
+  if (budget < 0) throw Error('시설 건설 예산이 부족합니다.')
+  layout[order.plot] = order.gear
+  return {...current, layout, budget, durability:{...current.durability,[order.gear]:100}}
 }
 
 export const currentIncident = (mission: Mission) => eventSchedule(mission.settings.seed)[mission.history.length]
@@ -119,7 +134,9 @@ export function runTurn(current: Mission, plan: Plan): Mission {
   }
 
   const solar = incident.sunlight ?? 1
-  const generation = Math.round((30 + 25 * condition('solar')) * solar + 33 * condition('reactor'))
+  const solarPlot = current.layout?.indexOf('solar') ?? -1
+  const ridgeBonus = solarPlot >= 0 && solarPlot % 4 === 0 ? 5 : 0
+  const generation = Math.round((30 + (25 + ridgeBonus) * condition('solar')) * solar + 33 * condition('reactor'))
   resources.power += generation
   notes.push(`발전 +${generation} kWh · 일사량 ${Math.round(solar * 100)}%`)
   const baseLifeSupport = Math.min(1, Math.max(0, resources.power) / 10)
@@ -166,6 +183,13 @@ export function runTurn(current: Mission, plan: Plan): Mission {
     throw new Error('작업에 필요한 전력 또는 산소가 부족합니다. 작업 계획을 조정하세요.')
   }
   resources.power -= taskPower
+  if (plan.survey !== undefined) {
+    const site = zone(plan.survey)
+    const robotic = condition('rover') > 0
+    if (resources.power < site.power || (!robotic && resources.oxygen < 2)) throw new Error('현장 출동에 필요한 전력 또는 산소가 부족합니다.')
+    add({ power: -site.power, oxygen: robotic ? 0 : -2, water: site.water, science: site.science })
+    notes.push(`${plan.survey + 1}구역 ${site.name} · ${robotic ? '탐사차' : '탐사대'} 현장 조사 · 전력 −${site.power} kWh${robotic ? '' : ' · 산소 −2 kg'} · 물 +${site.water} L · 탐사 +${site.science}점`)
+  }
   if (plan.task === 'field') add({ oxygen: -4, health: -4, science: 11 })
   if (plan.task === 'lab') add({ science: 5 })
   if (plan.task === 'rover') add({ science: Math.round(8 * condition('rover')) })
@@ -190,7 +214,7 @@ export function runTurn(current: Mission, plan: Plan): Mission {
     notes.push(`${metrics[id].name} ${missing} ${metrics[id].unit} 부족 · 건강 −${loss}`)
   }
   for (const gear of gearIds) {
-    if (gear === 'rover' && plan.task !== 'rover' && response.gear !== 'rover') continue
+    if (gear === 'rover' && plan.task !== 'rover' && response.gear !== 'rover' && plan.survey === undefined) continue
     if (gear === 'greenhouse' && elapsed < 2) continue
     wear(gear, gear === 'reactor' ? 7 : 5)
   }

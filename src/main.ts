@@ -1,13 +1,15 @@
 import './styles.css'
-import { firebaseHosted, roomId, room, connected, syncRoom } from './classroom.ts'
+import { firebaseHosted, roomId, room, connected, syncRoom, shareSurvey } from './classroom.ts'
 import { difficulties, equipment, gearIds, metrics, supplies } from './catalog.ts'
 import type { Effects, Gear, Metric } from './catalog.ts'
-import { createMission, currentIncident, daysPerTurn, defaultPlan, initialBudget, isSettings, limits, missionVersion, policies, runTurn, score, tasks, turns } from './engine.ts'
+import { createMission, expandBase, currentIncident, daysPerTurn, defaultPlan, initialBudget, isSettings, limits, missionVersion, policies, runTurn, score, tasks, turns } from './engine.ts'
 import type { History, Mission, Plan, Settings } from './engine.ts'
 import { sectors } from './events.ts'
 import { LocalMissionRepository, replay } from './storage.ts'
 import type { MissionRecord, MissionRepository } from './storage.ts'
-import { baseScene, gearArt, resourceGraph } from './visuals.ts'
+import { emptyPlots, isPlot, zone } from './terrain.ts'
+import { renderFieldArt } from './fieldArt.ts'
+import { gearArt, resourceGraph } from './visuals.ts'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 let repository: MissionRepository = new LocalMissionRepository()
@@ -19,8 +21,11 @@ let plan: Plan = { ...defaultPlan }
 let message = ''
 let showDebrief = false
 let pending = false
-let constructing: Gear | undefined
-let live: { destination: Mission; elapsed: number; paused: boolean; lastFrame: number; frame: number } | null = null
+let plots = emptyPlots()
+let activePlot = 0
+let newPlot: number | undefined
+let fieldMessage = ''
+let live: { destination: Mission; surveyStart: number; elapsed: number; paused: boolean; lastFrame: number; frame: number } | null = null
 const dayDuration = 1650
 const turnDuration = dayDuration * daysPerTurn
 const activity = ['발전 및 생명 유지 설비 가동', '위기 대응 작전', '탐사·정비 작업', '가동 자원 생산 및 회수', '승무원 보급 및 상태 점검']
@@ -47,10 +52,20 @@ function header() {
 
 function setup() {
   const budget = initialBudget - build.reduce((sum, id) => sum + equipment[id].price, 0)
-  return `<section class="hero">
-    <div class="intro"><p class="eyebrow">아레스 탐사대 · 화성 2050</p><h1 id="page-title" tabindex="-1">화성에서<br><em>30일을 버텨라.</em></h1><p>탐사대원 4명의 생존이 당신의 결정에 달려 있습니다. 한정된 예산으로 기지를 보강하고, 5일마다 생존과 탐사 사이의 균형을 잡으세요.</p><div class="brief-stats"><span><b>4명</b>탐사대</span><span><b>30일</b>임무 기간</span><span><b>6턴</b>작전 주기</span></div></div>
-    ${baseScene(build, undefined, { constructing, day: 0, activity: '기지 건설 준비' })}
-  </section>
+  const installed = plots[activePlot]
+  return `<section class="field-heading"><div><p class="eyebrow">UTOPIA PLANITIA · SOL 00</p><h1 id="page-title" tabindex="-1">아레스 기지 건설</h1></div><div class="budget"><span>건설 예산</span><strong id="budget-value">${budget.toLocaleString('ko-KR')} <small>P</small></strong></div></section>
+  <div class="field-deck"><div class="field-board">${renderFieldArt(plots, undefined, newPlot)}</div>
+  <section class="field-dock"><p class="eyebrow">건설 지휘</p><h2>${activePlot+1}구역 · ${zone(activePlot).name}</h2>
+    <p class="field-directions">지도에서 구역을 누르고 지을 시설을 고르세요.</p>
+    <div class="blueprints">${gearIds.map(id => {
+      const item = equipment[id]
+      const owned = build.includes(id)
+      return `<button id="gear-${id}" data-gear="${id}" ${disabled(owned || !!installed || item.price > budget)} aria-label="${item.name} · ${owned ? '건설 완료' : item.price + '포인트'}"><span class="bp-visual">${gearArt(id)}</span><span><b>${item.name}</b><small>${owned ? '건설 완료' : item.price+' P'}</small></span></button>`
+    }).join('')}</div>
+    ${installed ? `<button id="remove-structure">이 구역의 ${equipment[installed].name} 철거 · 전액 반환</button>` : ''}
+    <p class="field-feedback" role="status">${fieldMessage || zone(activePlot).detail}</p>
+    <button class="primary" id="start">화성 임무 시작</button>
+  </section></div>
   <section class="setup-panel panel" aria-labelledby="settings-title">
     <div><p class="eyebrow">임무 준비</p><h2 id="settings-title">작전 설정</h2></div>
     <div class="settings"><label for="grade">학년별 과학 힌트<select id="grade" ${room ? 'disabled' : ''}>${[1, 2, 3].map(grade => `<option value="${grade}" ${selected(grade, settings.grade)}>${grade}학년</option>`).join('')}</select></label>
@@ -58,16 +73,8 @@ function setup() {
     <label for="seed">임무 시드<input id="seed" ${room ? 'readonly' : ''} value="${escape(settings.seed)}" maxlength="32" required spellcheck="false" aria-describedby="seed-help"></label></div>
     <p id="seed-help" class="muted">같은 시드와 난이도로 출발하면 다른 팀과 같은 조건에서 전략을 비교할 수 있습니다.</p>
   </section>
-  <section class="loadout" aria-labelledby="gear-title"><div class="section-title"><div><p class="eyebrow">장비 편성</p><h2 id="gear-title">기지 보강 장비</h2></div><div class="budget"><span>남은 예산</span><strong id="budget-value">${budget.toLocaleString('ko-KR')} <small>P</small></strong></div></div>
-    <p class="muted">기본 생명 유지 설비와 비축 자원이 제공됩니다. 남긴 예산은 위기 대응, 정비 및 예비 물자에 사용할 수 있습니다.</p>
-    <div class="build-layout"><aside class="construction-view" aria-label="장비 배치 미리보기">${baseScene(build, undefined, { constructing, instance: 'construction' })}</aside>
-    <div class="gear-grid">${gearIds.map(id => {
-      const item = equipment[id]
-      const installed = build.includes(id)
-      return `<article class="gear-card ${installed ? 'installed' : ''}"><div class="gear-image">${gearArt(id)}</div><h3>${item.name}</h3><p>${item.effect}</p><p class="muted">${item.limit}</p><button id="gear-${id}" data-gear="${id}" aria-pressed="${installed}" aria-label="${item.name} · ${item.price}포인트" ${disabled(!installed && item.price > budget)}><span>${installed ? '✓ 편성됨' : item.price > budget ? '예산 부족' : '+ 장비 편성'}</span><b>${item.price} P</b></button></article>`
-    }).join('')}</div></div>
-  </section>
-  <div class="launch panel"><div><strong>${build.length}개 장비 편성</strong><p>임무 시작 후 장비 구성은 고정됩니다.</p></div><button class="primary" id="start">화성 임무 시작 <span aria-hidden="true">→</span></button></div>`
+  <details class="panel field-manual"><summary>시설별 생산량과 가동 조건</summary>${gearIds.map(id=>`<p><b>${equipment[id].name}</b> · ${equipment[id].effect}. ${equipment[id].limit}</p>`).join('')}</details>`
+
 }
 
 function telemetry(current: Mission) {
@@ -136,17 +143,57 @@ function operations(current: Mission) {
   </section></div>`
 }
 
+function surveyedPlots() {
+  return [...new Set([...(room?.surveyed ?? []), ...(record?.plans.flatMap(p=>p.survey === undefined ? [] : [p.survey]) ?? [])])]
+}
+
+function updateAtlas() {
+  const marks = surveyedPlots()
+  const label = app.querySelector('[data-atlas-count]')
+  if (label) label.textContent = `${marks.length} / 8구역`
+  for (const button of app.querySelectorAll<HTMLElement>('[data-plot]')) {
+    const found = marks.includes(Number(button.dataset.plot))
+    button.classList.toggle('survey-complete', found)
+    if (found && !button.getAttribute('aria-label')?.includes('조사 완료')) button.setAttribute('aria-label', button.getAttribute('aria-label')+' · 조사 완료')
+  }
+}
+document.addEventListener('mars-atlas', updateAtlas)
+let publishingAtlas = false
+async function publishAtlas() {
+  if (!roomId || !room || publishingAtlas || !connected || room.state !== 'running') return
+  publishingAtlas = true
+  try {
+    for (const plot of surveyedPlots()) if (!room.surveyed?.includes(plot)) await shareSurvey(plot)
+  } catch {
+    // Completed surveys are stored in the mission record and retried on reconnect.
+  } finally { publishingAtlas = false }
+}
+
 function playing(current: Mission) {
   const elapsed = current.history.length * daysPerTurn
-  const incident = current.status === 'playing' && !showDebrief ? currentIncident(current) : undefined
   const timeDay = live ? elapsed + 1 : elapsed
+  const target = zone(activePlot)
+  const canSurvey = !showDebrief && (!live || plan.survey === undefined)
+  const underway = live ? plan.survey : undefined
+  const availableBuilds = gearIds.filter(id=>!build.includes(id) && equipment[id].price <= current.budget)
+  const dispatchLabel = current.durability.rover ? '탐사차' : '탐사대'
   return `<div class="section-title"><div><p class="eyebrow">기지 작전실 · ${difficulties[settings.difficulty].name}</p><h1 id="page-title" tabindex="-1">${live ? '기지 실시간 가동' : showDebrief ? `${elapsed}일차 작전 완료` : `${elapsed + 1}–${elapsed + daysPerTurn}일차 작전`}</h1></div>
     <div class="budget"><span>작전 예산</span><strong>${current.budget} <small>P</small></strong></div></div>
     ${progress(current)}
-    ${baseScene(build, incident, { running: !!live, day: timeDay, activity: live ? activity[0] : showDebrief ? '작전 종료 · 기지 점검' : '시간 정지 · 위기 대응 대기', durability: current.durability })}
+    <div class="field-deck operation-field"><div class="field-board">${renderFieldArt(plots, underway)}</div>
+    <section class="field-dock"><p class="eyebrow" data-live-sol>SOL ${String(timeDay).padStart(2,'0')}</p>
+    <h2>${activePlot+1}구역 · ${target.name}</h2>
+    <p>${target.detail}</p>${plots[activePlot] ? `<p>시설 · ${equipment[plots[activePlot]!].name} (${current.durability[plots[activePlot]!] ?? 0}%)</p>` : ''}
+    ${!showDebrief ? `<p>현장 조사에 전력 ${target.power} kWh${current.durability.rover ? '' : ', 산소 2 kg'} 사용 · 물 +${target.water} L · 탐사 +${target.science}점</p>
+    <button id="send-survey" class="primary" ${disabled(!canSurvey)}>이곳으로 ${dispatchLabel} ${live ? '출동' : '출동 예약'}</button>
+    <p class="field-feedback" role="status">${fieldMessage || (plan.survey !== undefined ? `${plan.survey+1}구역 출동 ${live ? '지시 완료' : '예약됨'}` : '지도를 눌러 조사 구역을 고르세요. 5일에 한 번 출동할 수 있습니다.')}</p>
+    ${plan.survey !== undefined && !live ? '<button id="cancel-survey">출동 예약 취소</button>' : ''}` : '<p>지도의 시설을 눌러 가동 상태를 확인하세요.</p>'}
+    <div class="atlas-counter"><span>${roomId ? '우리 반 공동 탐사 지도' : '나의 탐사 지도'}</span><strong data-atlas-count></strong></div>
+    ${!live && !showDebrief && !plots[activePlot] && availableBuilds.length ? `<details class="field-expansion"><summary>이 구역에 시설 증설</summary><div class="blueprints">${availableBuilds.map(id=>`<button data-expand="${id}"><span><b>${equipment[id].name}</b><small>${equipment[id].price} P</small></span></button>`).join('')}</div></details>` : ''}
+    <span data-live-activity>${live ? activity[0] : ''}</span></section></div>
     ${telemetry(current)}
     ${live ? `<section class="panel live-controls" aria-label="실시간 작전 제어">
-      <div><h2>5일간의 기지 변화</h2><p>하루씩 진행하며 작전 결과를 표시합니다.</p></div>
+      <div><h2>5일간의 기지 변화</h2><p>현장 지도를 눌러 출동을 지시할 수 있습니다.</p></div>
       <progress id="live-progress" max="${turnDuration}" value="0" aria-label="5일 작전 진행"></progress>
       <div class="result-actions"><button id="pause-live" type="button">시간 멈춤</button><button id="finish-live" type="button">작전 결과 바로 보기</button></div>
     </section>` : `<div class="command-layout">${showDebrief ? debrief(current.history.at(-1)!, settings.grade) : operations(current)}${equipmentStatus(current)}</div>`}`
@@ -155,6 +202,13 @@ function playing(current: Mission) {
 function drawLive() {
   if (!live || !mission) return
   const elapsed = live.elapsed
+  const path = app.querySelector<SVGPathElement>('[data-survey-path]')
+  if (path) {
+    const fraction = Math.min(1, (elapsed - live.surveyStart) / 2200)
+    const distance = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : fraction
+    const point = path.getPointAtLength(distance * path.getTotalLength())
+    app.querySelector('.fa-rover')?.setAttribute('transform', `translate(${point.x} ${point.y})`)
+  }
   const day = Math.min(daysPerTurn - 1, Math.floor(elapsed / dayDuration))
   const phase = elapsed / turnDuration
   const date = mission.history.length * daysPerTurn + day + 1
@@ -198,7 +252,7 @@ function animateTurn(timestamp: number) {
 }
 
 function startTurn(destination: Mission) {
-  live = { destination, paused: false, elapsed: 0, lastFrame: 0, frame: 0 }
+  live = { destination, surveyStart: 0, paused: false, elapsed: 0, lastFrame: 0, frame: 0 }
   render('page-title')
   live.frame = requestAnimationFrame(animateTurn)
 }
@@ -206,7 +260,7 @@ function startTurn(destination: Mission) {
 function toggleTime(button: HTMLButtonElement) {
   if (!live) return
   live.paused = !live.paused
-  app.querySelector('.scene')?.classList.toggle('scene-paused', live.paused)
+  app.querySelector('.field-board')?.classList.toggle('field-paused', live.paused)
   button.textContent = live.paused ? '시간 다시 흐르게' : '시간 멈춤'
   button.setAttribute('aria-pressed', String(live.paused))
   if (live.paused) cancelAnimationFrame(live.frame)
@@ -219,7 +273,7 @@ function toggleTime(button: HTMLButtonElement) {
 function result(current: Mission) {
   const result = score(current)
   const survive = current.status === 'success'
-  const origin = createMission(current.settings, build).resources
+  const origin = createMission(current.settings, record?.equipment ?? build).resources
   const shortages = current.history.flatMap(step => step.notes.filter(note => note.includes('부족 · 건강')).map(note => `${step.day}일 · ${note}`))
   return `<section class="panel result"><p class="eyebrow">최종 임무 보고서 · ${difficulties[settings.difficulty].name} · ${escape(settings.seed)}</p>
     <h1 id="page-title" tabindex="-1">${survive ? '30일 생존 성공' : `${current.history.at(-1)!.day}일차 임무 중단`}</h1>
@@ -257,6 +311,16 @@ function render(focus?: string) {
     ${mission ? mission.status === 'playing' || showDebrief ? playing(mission) : result(mission) : setup()}
     <footer>교육용 가상 모델 · 자원과 점수는 게임 지표이며 실제 생존 확률이나 정밀 예측값이 아닙니다.</footer>
     </main>${dialogs()}`
+  const plotButton = app.querySelector<HTMLButtonElement>(`[data-plot="${activePlot}"]`)
+  plotButton?.setAttribute('data-selected', 'true')
+  plotButton?.setAttribute('aria-pressed', 'true')
+  if (live) {
+    app.querySelector('.field-board')?.classList.toggle('field-paused', live.paused)
+    const pause = app.querySelector<HTMLButtonElement>('#pause-live')!
+    pause.textContent = live.paused ? '시간 다시 흐르게' : '시간 멈춤'
+    drawLive()
+  }
+  updateAtlas()
   if (hintOpen) app.querySelector<HTMLDetailsElement>('.hint')?.setAttribute('open', '')
   if (focus) document.getElementById(focus)?.focus({ preventScroll: !['page-title', 'report-title'].includes(focus) })
 }
@@ -282,6 +346,10 @@ async function reset() {
   if (live) cancelAnimationFrame(live.frame)
   live = null
   record = null
+  build = []
+  plots = emptyPlots()
+  activePlot = 0
+  fieldMessage = ''
   mission = null
   showDebrief = false
   plan = { ...defaultPlan }
@@ -329,11 +397,69 @@ app.addEventListener('click', async event => {
       if (!connected || room?.state !== 'running') return
     }
     const gear = button.dataset.gear as Gear | undefined
-    if (gear) {
-      constructing = build.includes(gear) ? undefined : gear
-      build = build.includes(gear) ? build.filter(id => id !== gear) : [...build, gear]
-      render(button.id)
-      constructing = undefined
+    if (button.dataset.plot !== undefined) {
+      const index = Number(button.dataset.plot)
+      if (!isPlot(index)) return
+      activePlot = index
+      fieldMessage = ''
+      render()
+      app.querySelector<HTMLButtonElement>(`[data-plot="${index}"]`)?.focus({preventScroll:true})
+    }
+    if (gear && !mission && !plots[activePlot] && !build.includes(gear)) {
+      const spent = build.reduce((sum,id) => sum + equipment[id].price,0)
+      if (spent + equipment[gear].price > initialBudget) return
+      plots[activePlot] = gear
+      build = [...build, gear]
+      newPlot = activePlot
+      fieldMessage = `${activePlot+1}구역에 ${equipment[gear].name} 건설 완료. ${equipment[gear].effect}.`
+      const next = plots.findIndex(plot => plot === null)
+      if (next >= 0) activePlot = next
+      render()
+      newPlot = undefined
+    }
+    const expansion = button.dataset.expand as Gear | undefined
+    if (expansion && mission && record && !live && !showDebrief) {
+      const order = {turn:mission.history.length,plot:activePlot,gear:expansion}
+      mission = expandBase(mission,order)
+      plots = [...mission.layout!]
+      build = plots.filter((id):id is Gear => id !== null)
+      record = {...record,expansions:[...(record.expansions ?? []),order]}
+      await persist(record)
+      newPlot = activePlot
+      fieldMessage = `${activePlot+1}구역에 ${equipment[expansion].name} 건설 완료`
+      render()
+      newPlot = undefined
+    }
+    if (button.id === 'remove-structure' && !mission) {
+      const removed = plots[activePlot]!
+      build = build.filter(id => id !== removed)
+      plots[activePlot] = null
+      fieldMessage = `${equipment[removed].name} 철거 · ${equipment[removed].price} P 반환`
+      render()
+    }
+    if (button.id === 'cancel-survey' && !live) {
+      delete plan.survey
+      fieldMessage = '출동 예약을 취소했습니다.'
+      render('send-survey')
+    }
+    if (button.id === 'send-survey' && mission && record && !showDebrief) {
+      const next = { ...plan, survey: activePlot }
+      if (live) {
+        if (plan.survey !== undefined) return
+        const destination = runTurn(mission, next)
+        const updated = { ...record, plans: [...record.plans.slice(0,-1), next] }
+        live.surveyStart = live.elapsed
+        live.destination = destination
+        record = updated
+        plan = next
+        await persist(updated)
+        void publishAtlas()
+      } else {
+        if (next.response >= 0) runTurn(mission, next)
+        plan = next
+      }
+      fieldMessage = `${activePlot+1}구역 ${zone(activePlot).name} · ${live ? '현장 조사 출동' : '출동 예약됨'}`
+      render()
     }
     if (button.id === 'help') app.querySelector<HTMLDialogElement>('#help-dialog')?.showModal()
     if (button.id === 'reset' || button.id === 'retry') app.querySelector<HTMLDialogElement>('#reset-dialog')?.showModal()
@@ -345,21 +471,25 @@ app.addEventListener('click', async event => {
         render('seed')
         return
       }
-      mission = createMission(settings, build)
-      record = { version: missionVersion, equipment: [...build], settings, plans: [] }
+      fieldMessage = ''
+      mission = createMission(settings, build, plots)
+      record = { version: missionVersion, equipment: [...build], layout: [...plots], settings, plans: [] }
       await persist(record)
       render('page-title')
     }
     if (button.id === 'advance' && mission && record) {
+      fieldMessage = ''
       const destination = runTurn(mission, plan)
       record = { ...record, plans: [...record.plans, { ...plan }] }
       await persist(record)
       startTurn(destination)
+      void publishAtlas()
     }
     if (button.id === 'pause-live') toggleTime(button)
     if (button.id === 'finish-live') finishTurn()
     if (button.id === 'continue') {
       showDebrief = false
+      fieldMessage = ''
       plan = { ...defaultPlan }
       render('page-title')
     }
@@ -382,6 +512,7 @@ async function init() {
     }
     repository = new LocalMissionRepository(undefined, 'mission-mars-2050/class/'+room.id+'/'+room.session)
     settings = { ...settings, grade: Number(room.id[0]) as Settings['grade'], seed: 'ARES-'+room.session }
+    setInterval(() => void publishAtlas(), 7000)
     if (!firebaseHosted) setInterval(() => void syncRoom(), 2500)
   }
   try {
@@ -389,7 +520,8 @@ async function init() {
     if (record) {
       mission = replay(record)
       settings = record.settings
-      build = record.equipment
+      build = Object.keys(mission.durability) as Gear[]
+      plots = mission.layout ? [...mission.layout] : emptyPlots().map((_, i) => build[i] ?? null)
     }
   } catch {
     message = '저장된 임무를 불러올 수 없습니다. 새 연습 임무를 시작할 수 있습니다.'

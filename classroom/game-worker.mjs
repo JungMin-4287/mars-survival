@@ -7,7 +7,7 @@ export default {async fetch(req,env) {
     for (const [key,value] of Object.entries(headers)) response.headers.set(key,value)
     return response
   }
-  if (/^\/api\/(control|room)\/[1-3]-[1-7]$/.test(path)) return roomApi(req,env)
+  if (/^\/api\/(control|room|survey)\/[1-3]-[1-7]$/.test(path)) return roomApi(req,env)
   const name = path==='/' ? '/index.html' : path
   if (!Object.hasOwn(files,name)) return new Response(null,{status:404})
   const type = name.endsWith('.html')?'text/html':name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':'image/svg+xml'

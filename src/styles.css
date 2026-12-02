@@ -235,3 +235,29 @@ dialog .result-actions form { margin: 0; }
 .class-banner a { color:inherit;margin-left:auto }
 .class-held .scene * { animation-play-state:paused!important }
 .class-held #app {opacity:.55}
+
+.field-heading,.field-deck { display:flex;align-items:center;gap:18px }
+.field-heading { justify-content:space-between;margin-bottom:16px }
+.field-heading .eyebrow { margin-bottom:5px }
+.field-deck { align-items:stretch;display:grid;grid-template-columns:minmax(0,1.9fr) minmax(290px,.85fr);gap:0;background:#191d22;border:1px solid #555058;border-radius:16px;overflow:hidden;margin-bottom:16px }
+.field-board { min-width:0;align-self:center;position:relative;background:#452b28 }
+.field-board [data-selected=true] { outline:3px solid #ffdc87;outline-offset:-3px }
+.field-dock { align-content:center;display:grid;gap:10px;padding:clamp(14px,2vw,26px);border-left:1px solid #484048 }
+.field-dock .eyebrow,.field-dock p { margin:0 }
+.field-dock p {font-size:.94rem;color:#d1c7bf}
+.field-dock .field-feedback { color:#ffe3aa;min-height:2.8em }
+.field-dock .eyebrow {font-size:.8rem;color:#ffb481}
+.blueprints {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.blueprints button {display:flex;gap:5px;padding:5px;align-items:center;text-align:left;border-radius:7px;min-height:52px}
+.blueprints b,.blueprints small {display:block;font-size:.85rem;line-height:1.25;word-break:keep-all}
+.blueprints small {font-variant-numeric:tabular-nums;color:#ffd09d}
+.blueprints .gear-art {width:33px;height:32px}
+.blueprints button:disabled {opacity:.55}
+.field-manual {margin-top:12px}
+.field-manual summary {display:flex;align-items:center;font-weight:700}
+.field-paused *, .class-held .field-board * {animation-play-state:paused!important}
+.operation-field .field-dock {align-content:center}
+@media(max-width:800px){.field-deck{grid-template-columns:minmax(0,1fr)}.field-dock{border-left:0;border-top:1px solid #484048}.blueprints{grid-template-columns:repeat(4,minmax(0,1fr))}.blueprints button{flex-direction:column;text-align:center}.field-board{align-self:stretch}.field-heading{gap:8px}.field-heading h1{font-size:1.8rem}}
+@media(max-width:480px){.shell{padding:14px 10px}.field-deck{border-radius:10px}.field-dock{padding:12px}.blueprints b{font-size:.8rem}}
+.atlas-counter{display:flex;justify-content:space-between;gap:.5rem;align-items:center;border-top:1px solid #454952;padding-top:.65rem;color:#acdfce}
+.fa-field button.survey-complete::after{content:'✓';position:absolute;top:0;right:0;background:#1d493f;color:#acffe4;padding:0 4px;border-radius:50%;font-size:14px}

@@ -27,6 +27,14 @@ test('21 classrooms have isolated controls, read-only join codes and independent
     const command={...latest,state,speed:2,note:'탐사 장비 점검'}
     latest=await (await call(a.id,{body:command})).json()
     assert.equal(latest.state,state)
+    const survey=(room,code,plot)=>roomApi(new Request('https://example.com/api/survey/'+room,{method:'POST',headers:{'X-Room-Code':code},body:JSON.stringify({session:1,plot})}),env)
+    if(state==='running'){
+      await survey(a.id,a.code,0)
+      await survey(a.id,a.code,1)
+      await survey(a.id,a.code,0)
+      assert.deepEqual((await (await call(a.id,{admin:false,code:a.code})).json()).surveyed,[0,1])
+      assert.equal((await survey(b.id,a.code,2)).status,403)
+    } else assert.equal((await survey(a.id,a.code,2)).status,409)
     assert.equal((await (await call(a.id,{admin:false,code:a.code})).json()).note,command.note)
     assert.equal((await (await call(b.id)).json()).state,'waiting')
   }

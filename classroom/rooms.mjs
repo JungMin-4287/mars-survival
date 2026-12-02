@@ -28,6 +28,18 @@ export async function roomApi(req,env) {
   const key = 'mars-room/'+id
   const object = await env.BUCKET.get(key)
   const current = object ? await object.json() : initial(id)
+  if (url.pathname.startsWith('/api/survey/')) {
+    if (req.method !== 'POST') return json({},405)
+    const action = await req.json().catch(()=>null)
+    if (!action || !Number.isInteger(action.plot) || action.plot < 0 || action.plot > 7) return json({},400)
+    if (current.state !== 'running' || current.session !== action.session) return json({},409)
+    const surveyed = [...new Set([...(current.surveyed || []), action.plot])]
+    if (surveyed.length !== current.surveyed?.length) {
+      const written = await env.BUCKET.put(key, JSON.stringify({...current,surveyed}), {onlyIf:{etagMatches:object.etag}})
+      if (!written) return json({},409)
+    }
+    return json({...current,surveyed})
+  }
   if (req.method === 'GET') return json(admin ? {...current,code} : current)
   if (!admin || req.method !== 'POST') return json({},405)
   const body = await req.json().catch(()=>null)
@@ -35,6 +47,7 @@ export async function roomApi(req,env) {
   if (body.rev!==current.rev) return json({},409)
   const next = {...current,state:body.state,speed:body.speed,note:body.note,rev:current.rev+1,
     session:current.session+Number(current.state==='ended' && body.state==='waiting')}
+  if (next.session !== current.session) next.surveyed = []
   const write = await env.BUCKET.put(key,JSON.stringify(next),{onlyIf:object ? {etagMatches:object.etag} : {etagDoesNotMatch:'*'}})
   return write ? json({...next,code}) : json({},409)
 }

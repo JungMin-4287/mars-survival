@@ -169,3 +169,20 @@ test('local adapter persists, restores and clears a versioned mission', async ()
   await repository.clear()
   assert.equal(await repository.load(), null)
 })
+
+test('field layout and one survey per turn affect output and survive replay', () => {
+  const layout = ['solar',null,null,null,null,null,null,null]
+  const lowland = [null,'solar',null,null,null,null,null,null]
+  const plan = {...defaultPlan,task:'rest',response:0}
+  const start = createMission(settings,['solar'],layout)
+  const ice = runTurn(start,{...plan,survey:1})
+  const plain = runTurn(start,plan)
+  assert.ok(ice.resources.water > plain.resources.water)
+  assert.ok(ice.resources.science > plain.resources.science)
+  assert.ok(ice.resources.power < plain.resources.power)
+  assert.ok(ice.resources.oxygen < plain.resources.oxygen)
+  assert.ok(plain.resources.power >= runTurn(createMission(settings,['solar'],lowland),plan).resources.power)
+  assert.deepEqual(replay({version:1,settings,equipment:['solar'],layout,plans:[{...plan,survey:1}]}),ice)
+  assert.throws(()=>runTurn(start,{...plan,survey:8}))
+  assert.throws(()=>createMission(settings,['solar'],Array(8).fill(null)))
+})

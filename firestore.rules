@@ -13,6 +13,22 @@ service cloud.firestore {
       }
     }
     match /sessions/{code} {
+      match /atlas/{epoch} {
+        function parentRoom() { return get(/databases/$(db)/documents/sessions/$(code)).data; }
+        function activeClass() {
+          return signed() && request.auth.token.firebase.sign_in_provider == 'anonymous'
+            && epoch == string(parentRoom().session);
+        }
+        function validMarks() {
+          return request.resource.data.keys().hasOnly(['0','1','2','3','4','5','6','7'])
+            && request.resource.data.values().hasOnly([true]);
+        }
+        allow get: if activeClass();
+        allow create: if activeClass() && parentRoom().state == 'running' && validMarks() && request.resource.data.size() == 1;
+        allow update: if activeClass() && parentRoom().state == 'running' && validMarks()
+          && request.resource.data.diff(resource.data).removedKeys().size() == 0
+          && request.resource.data.diff(resource.data).addedKeys().size() <= 1;
+      }
       function valid(s) {
         return s.keys().hasAll(['owner','id','state','speed','note','rev','session'])
           && s.keys().hasOnly(['owner','id','state','speed','note','rev','session'])

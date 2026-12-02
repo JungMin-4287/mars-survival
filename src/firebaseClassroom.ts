@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app'
 import { getAuth, GoogleAuthProvider, signInAnonymously, signInWithPopup } from 'firebase/auth'
-import { doc, getDocFromServer, getFirestore, onSnapshot, runTransaction } from 'firebase/firestore'
+import { doc, getDocFromServer, getFirestore, onSnapshot, runTransaction, setDoc } from 'firebase/firestore'
 import type { Room } from './classroom'
 
 async function connect(role: 'teacher' | 'student') {
@@ -47,9 +47,15 @@ export async function teacherRoom(id:string, command?:Command) {
   })
 }
 
+let activeStudent: Awaited<ReturnType<typeof connect>> | undefined
+export async function contributeSurvey(code:string, session:number, plot:number) {
+  if (!activeStudent) throw Error('학급 연결을 확인하세요.')
+  await setDoc(doc(activeStudent.db,'sessions',code,'atlas',String(session)),{[plot]:true},{merge:true})
+}
 export async function studentChannel(id:string,code:string,changed:(room:Room|null)=>void) {
   if (!/^[0-9a-f]{32}$/.test(code)) throw Error('잘못된 참여 코드')
-  const {auth,db}=await connect('student')
+  activeStudent=await connect('student')
+  const {auth,db}=activeStudent
   if (!auth.currentUser) await signInAnonymously(auth)
   const ref=doc(db,'sessions',code)
   const decode=(value:unknown):Room=>{
@@ -58,9 +64,25 @@ export async function studentChannel(id:string,code:string,changed:(room:Room|nu
     return room
   }
   const read=async()=>decode((await getDocFromServer(ref)).data())
+  let atlasSession = 0
+  let stopAtlas: (()=>void) | undefined
+  let surveyed: number[] = []
+  let current: Room | null = null
   onSnapshot(ref,{includeMetadataChanges:true},snapshot=>{
-    try { changed(snapshot.metadata.fromCache ? null : decode(snapshot.data())) }
+    try {
+      current = snapshot.metadata.fromCache ? null : decode(snapshot.data())
+      if (current && atlasSession !== current.session) {
+        stopAtlas?.()
+        atlasSession = current.session
+        surveyed = []
+        stopAtlas = onSnapshot(doc(ref,'atlas',String(atlasSession)), atlas=>{
+          surveyed = Object.keys(atlas.data() ?? {}).map(Number)
+          if (current) changed({...current,surveyed})
+        },()=>{})
+      }
+      changed(current ? {...current,surveyed} : null)
+    }
     catch { changed(null) }
   },()=>changed(null))
-  return read
+  return async()=>({...await read(),surveyed})
 }
