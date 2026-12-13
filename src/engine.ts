@@ -7,6 +7,9 @@ export const haulJobs = [
   {label:'얼음층',action:'얼음 굴착',metric:'water',amount:8,reward:'물 +8 L'},
   {label:'현무암 지대',action:'암석 채취',metric:'science',amount:6,reward:'탐사 +6점'},
   {label:'태양광 정비소',action:'패널 정비',metric:'power',amount:9,reward:'전력 +9 kWh'},
+  {label:'먼지 폭풍 방어',action:'보급',metric:'power',amount:12,reward:'비상 전력 +12 kWh'},
+  {label:'입자 폭풍 방어',action:'보급',metric:'science',amount:8,reward:'관측 성과 +8점'},
+  {label:'한파 방어',action:'보급',metric:'water',amount:10,reward:'물 +10 L'},
 ] as const
 export interface Delivery { turn:number; job:number }
 export function deliver(current:Mission, order:Delivery):Mission {

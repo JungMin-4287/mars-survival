@@ -269,3 +269,12 @@ body:has(.wide-map) {
     padding: 4px 6px;
   }
 }
+#lobby{margin:6vh auto;max-width:720px;padding:clamp(16px,4vw,40px);background:linear-gradient(155deg,#3f2925,#191e25 45%);border:1px solid #695049;border-radius:18px}
+#lobby + #app{display:none}
+#lobby h1{font-size:clamp(24px,4vw,38px)}
+#lobby small{color:#ffac82}
+.team-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(82px,1fr));gap:8px;margin:24px 0}
+.team-list [aria-pressed=true],.defense [aria-pressed=true]{background:#ffac82;color:#1f1b19}
+#ready{width:100%}
+#lobby [role=status]{color:#a2e9cb}
+#alias{display:block;background:#10161e;color:white;font-size:1.1rem;width:100%;border:1px solid #6e787c;border-radius:8px;padding:12px}

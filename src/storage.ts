@@ -30,8 +30,8 @@ export function replay(record: unknown): Mission {
   const orders = (record as MissionRecord).expansions ?? []
   if (!Array.isArray(orders) || orders.length > 8 || orders.some(order => !order || !Number.isInteger(order.turn) || order.turn < 0 || order.turn > plans.length)) throw Error('건설 기록을 읽을 수 없습니다.')
   const deliveries = (record as MissionRecord).deliveries ?? []
-  if (!Array.isArray(deliveries) || deliveries.length > turns * 3 || deliveries.some(d=>!d || !Number.isInteger(d.turn) || d.turn<0 || d.turn>plans.length)
-    || new Set(deliveries.map(d=>d.turn+'-'+d.job)).size!==deliveries.length) throw Error('보급 기록을 확인하세요.')
+  if (!Array.isArray(deliveries) || deliveries.length > turns * 3 + 3 || deliveries.some(d=>!d || !Number.isInteger(d.turn) || d.turn<0 || d.turn>plans.length)
+    || new Set(deliveries.map(d=>(d.job>=3?'wave':d.turn)+'-'+d.job)).size!==deliveries.length) throw Error('보급 기록을 확인하세요.')
   let mission = createMission(settings, equipment, layout)
   if ((record as MissionRecord).network===true)mission.network=true
   for (let turn=0; turn<=plans.length; turn++) {

@@ -1,0 +1,133 @@
+.world-link {
+  background: linear-gradient(120deg, #143d47, #162634);
+  color: #abf6ff;
+  border-color: #427688;
+}
+.polar {
+  max-width: 1440px;
+  margin: auto;
+  word-break: keep-all;
+}
+.planet-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(344px, 32%);
+  border: 1px solid #68554d;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #1e2228;
+}
+.planet {
+  align-content: center;
+  background: #432820;
+  position: relative;
+}
+.planet svg {
+  display: block;
+  width: 100%;
+}
+.planet-caption {
+  padding: 9px;
+  text-align: center;
+  color: #efc6ae;
+  font-size: 14px;
+}
+.orders-panel {
+  padding: 16px;
+  display: grid;
+  gap: 8px;
+  align-content: center;
+}
+.orders-panel label,
+.orders-panel > b {
+  color: #ffc399;
+  font-size: 16px;
+  font-weight: bold;
+}
+.orders-panel p {
+  margin: 0;
+  font-size: 14px;
+  color: #c7d2d8;
+}
+.orders-panel p.dispatch {
+  color: #a4eed0;
+}
+.orders {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.orders button {
+  flex: 1 0 auto;
+  padding: 6px 9px;
+  font-size: 14px;
+}
+.orders [aria-pressed='true'] {
+  background: #a6ead9;
+  color: #142126;
+}
+.stats,
+.polar-rank {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin: 14px 0;
+}
+.stats span,
+.polar-rank div {
+  background: #20242a;
+  border-radius: 8px;
+  border: 1px solid #393f45;
+  padding: 10px;
+  font-size: 14px;
+}
+.stats b {
+  display: block;
+  color: #afeeed;
+  font-size: 18px;
+}
+.polar-rank {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+.polar-rank span {
+  display: block;
+  color: #b8d3dc;
+}
+@media (max-width: 860px) {
+  .planet-grid {
+    grid-template-columns: 100%;
+  }
+  .orders-panel {
+    padding: 12px;
+  }
+  .stats {
+    gap: 3px;
+  }
+  .stats span {
+    padding: 5px 3px;
+    font-size: 12px;
+    text-align: center;
+  }
+  .stats b {
+    font-size: 14px;
+  }
+  .planet-caption {
+    font-size: 12px;
+  }
+  .polar h1 {
+    font-size: 21px;
+  }
+  .polar .def-heading small {
+    font-size: 12px;
+  }
+  .polar .def-heading {
+    gap: 5px;
+  }
+  .polar .def-heading button {
+    padding: 6px 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .planet svg g:has(animateMotion) {
+    display: none;
+  }
+}

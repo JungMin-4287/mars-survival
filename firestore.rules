@@ -8,31 +8,68 @@ service cloud.firestore {
       allow get: if google(uid);
       match /channels/{id} {
         allow get: if teacher(uid);
-        allow create: if teacher(uid) && id.matches('[1-3]-[1-7]') && request.resource.data.keys().hasOnly(['code']) && request.resource.data.code.matches('[0-9a-f]{32}')
+        allow create: if teacher(uid) && id.matches('[1-3]-[1-8]') && request.resource.data.keys().hasOnly(['code']) && request.resource.data.code.matches('[0-9a-f]{32}')
           && getAfter(/databases/$(db)/documents/sessions/$(request.resource.data.code)).data.owner == uid;
       }
     }
     match /sessions/{code} {
+      match /elections/{election}/votes/{uid} {
+        function source() { return get(/databases/$(db)/documents/sessions/$(code)).data; }
+        function validOrder(v) {
+          let base=source();
+          return base.state=='running' && v.session==base.session
+            && election==base.world.id+'-'+string(base.world.round)
+            && base.world.round<6 && v.round==base.world.round && v.id==base.world.id
+            && v.keys().hasOnly(['build','field','unit','id','round','session'])
+            && v.build is int && v.build in [0,1,2,3,4]
+            && v.field is int && v.field in [0,1,2] && v.unit is int && v.unit in [0,1,2];
+        }
+        allow read: if teacher(source().owner);
+        allow create: if signed() && request.auth.uid==uid && request.auth.token.firebase.sign_in_provider=='anonymous'
+          && validOrder(request.resource.data);
+      }
+      match /waiting/{epoch}/seats/{uid} {
+        function channel() { return get(/databases/$(db)/documents/sessions/$(code)).data; }
+        function waiting() { return channel().state == 'waiting' && epoch == string(channel().session); }
+        allow read: if teacher(channel().owner) && waiting();
+        allow delete: if teacher(channel().owner) || (signed() && request.auth.uid==uid);
+        allow create,update: if signed() && request.auth.uid==uid &&
+          request.auth.token.firebase.sign_in_provider == 'anonymous' && waiting()
+          && request.resource.data.keys().hasOnly(['team','alias','ready','seen'])
+          && request.resource.data.team is int && request.resource.data.team in [0,1,2,3,4,5]
+          && request.resource.data.alias is string && (request.resource.data.alias.matches('[가-힣a-zA-Z]{2,10}') || (!request.resource.data.ready && request.resource.data.alias==''))
+          && request.resource.data.ready is bool && (!request.resource.data.ready || request.resource.data.team != 0)
+          && request.resource.data.seen == request.time;
+      }
       match /atlas/{epoch} {
         function parentRoom() { return get(/databases/$(db)/documents/sessions/$(code)).data; }
         function activeClass() {
           return signed() && request.auth.token.firebase.sign_in_provider == 'anonymous'
             && epoch == string(parentRoom().session);
         }
+        function activeMark(keys) {
+          let wave = parentRoom().get('wave',0);
+          return keys.hasOnly(['0','1','2','3','4','5','6','7'])
+            || (wave == 1 && keys.hasOnly(['d0','d1','d2','d3','d4','d5','d6','d7','d8','d9','d10','d11','d12','d13','d14']))
+            || (wave == 2 && keys.hasOnly(['d15','d16','d17','d18','d19','d20','d21','d22','d23','d24','d25','d26','d27','d28','d29']))
+            || (wave == 3 && keys.hasOnly(['d30','d31','d32','d33','d34','d35','d36','d37','d38','d39','d40','d41','d42','d43','d44']));
+        }
         function validMarks() {
-          return request.resource.data.keys().hasOnly(['0','1','2','3','4','5','6','7'])
+          return request.resource.data.keys().hasOnly(['0','1','2','3','4','5','6','7','d0','d1','d2','d3','d4','d5','d6','d7','d8','d9','d10','d11','d12','d13','d14','d15','d16','d17','d18','d19','d20','d21','d22','d23','d24','d25','d26','d27','d28','d29','d30','d31','d32','d33','d34','d35','d36','d37','d38','d39','d40','d41','d42','d43','d44'])
             && request.resource.data.values().hasOnly([true]);
         }
-        allow get: if activeClass();
-        allow create: if activeClass() && parentRoom().state == 'running' && validMarks() && request.resource.data.size() == 1;
+        allow get: if activeClass() || (teacher(parentRoom().owner) && epoch == string(parentRoom().session));
+        allow create: if activeClass() && parentRoom().state == 'running' && validMarks() && request.resource.data.size() == 1 && activeMark(request.resource.data.keys());
         allow update: if activeClass() && parentRoom().state == 'running' && validMarks()
           && request.resource.data.diff(resource.data).removedKeys().size() == 0
-          && request.resource.data.diff(resource.data).addedKeys().size() <= 1;
+          && request.resource.data.diff(resource.data).addedKeys().size() <= 1
+          && activeMark(request.resource.data.diff(resource.data).addedKeys());
       }
       function valid(s) {
         return s.keys().hasAll(['owner','id','state','speed','note','rev','session'])
-          && s.keys().hasOnly(['owner','id','state','speed','note','rev','session'])
-          && s.id.matches('[1-3]-[1-7]') && s.speed in [0.5,1,2] && s.note is string && s.note.size() <= 150 && s.rev is int && s.session is int;
+          && s.keys().hasOnly(['owner','id','state','speed','note','rev','session','wave','world'])
+          && s.get('wave',0) in [0,1,2,3]
+          && s.id.matches('[1-3]-[1-8]') && s.speed in [0.5,1,2] && s.note is string && s.note.size() <= 150 && s.rev is int && s.session is int;
       }
       function transition(a,b) {
         return (a == b || (a=='waiting' && b=='running') || (a=='running' && b in ['paused','ended'])
@@ -43,7 +80,7 @@ service cloud.firestore {
         && getAfter(/databases/$(db)/documents/teachers/$(request.auth.uid)/channels/$(request.resource.data.id)).data.code == code
         && request.resource.data.state=='waiting' && request.resource.data.rev==0 && request.resource.data.session==1;
       allow update: if teacher(resource.data.owner) && valid(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','rev','session','speed','note'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','rev','session','speed','note','wave','world'])
         && transition(resource.data.state,request.resource.data.state) && request.resource.data.rev==resource.data.rev+1
         && request.resource.data.session==resource.data.session+(resource.data.state=='ended' && request.resource.data.state=='waiting' ? 1 : 0);
     }

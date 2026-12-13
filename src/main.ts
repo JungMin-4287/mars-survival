@@ -1,3 +1,5 @@
+import {polar,setPolar,polarView,polarLink,bindPolar} from './polar.ts'
+import {wave, defensePlots, selectedFacility, signalChanged, openWave, resetDefense, stopDefense, alertBar, defenseView, bindDefense} from './defense.ts'
 import './styles.css'
 import './city.css'
 import {deliver, type Delivery, haulJobs} from './engine.ts'
@@ -15,7 +17,7 @@ import { gearArt, resourceGraph } from './visuals.ts'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 const previewCity = !roomId && new URLSearchParams(location.search).get('city')==='1'
-let repository: MissionRepository = new LocalMissionRepository(undefined,previewCity?'mission-mars-2050/city':undefined)
+let repository: MissionRepository = new LocalMissionRepository(undefined,wave?'mission-mars-2050/defense':previewCity?'mission-mars-2050/city':undefined)
 let record: MissionRecord | null = null
 let mission: Mission | null = null
 let settings: Settings = { seed: 'ARES-2050', grade: 1, difficulty: 'training' }
@@ -55,6 +57,7 @@ function header() {
 
 let colony: ReturnType<typeof import('./colony.ts').createColony> | null = null
 let preflight:Delivery[]=[]
+let fromWorld=false
 function cityControls(){
   return `<div class="city-cameras">
     ${!live && !showDebrief ? '<button id="drive">직접 운전</button>' : ''}
@@ -81,10 +84,10 @@ function refreshColony(){
   const board=app.querySelector<HTMLElement>('.field-board')
   if(!board){colony?.detach();return}
   const turn=mission?.history.length??0
-  const collected=(record?.deliveries??preflight).filter(d=>d.turn===turn).map(d=>d.job)
-  colony?.mount(board,{plots,active:activePlot,newPlot,survey:live?plan.survey:undefined,
+  const collected=(record?.deliveries??preflight).filter(d=>d.turn===turn && d.job<3).map(d=>d.job)
+  colony?.mount(board,{plots:wave?defensePlots:plots,active:wave?selectedFacility():activePlot,emergency:wave,newPlot,survey:live?plan.survey:undefined,
     network:mission?.network ?? !mission,paused:()=>!!live?.paused || app.inert || !!app.querySelector('dialog[open]'),
-    collected,turn,canDrive:!live && !showDebrief,dust:!!mission && mission.status==='playing' && currentIncident(mission)?.type==='dust',
+    collected,turn,canDrive:!wave && !live && !showDebrief,dust:wave===1 || !wave && !!mission && mission.status==='playing' && currentIncident(mission)?.type==='dust',
     deliver:index=>{receiveCargo(index);collected.push(index)}
   })
 }
@@ -335,6 +338,7 @@ function result(current: Mission) {
 
 function dialogs() {
   return `<dialog id="help-dialog" aria-labelledby="help-title"><h2 id="help-title">아레스 탐사대 브리핑</h2><ol>
+    <li>방어전에서는 다섯 팀이 한 기지를 지킵니다. A·B·C조가 동시에 작업할 수 있으며 다른 팀도 지원할 수 있어요. 복구하면 보상을 한 번 받으세요.</li>
     <li>3D 지도에서 구역을 누르고 시설을 건설하세요. 드래그로 회전하고 지상 시점에서 기지를 둘러보세요.</li>
     <li>직접 운전에서 방향키 또는 화면 조이스틱으로 청록색 원에 들어가 작업하고 기지로 돌아와 인계하세요. 5일마다 얼음, 암석, 태양광 정비를 한 번씩 수행할 수 있습니다.</li>
     <li>학년, 난이도 및 임무 시드를 고릅니다. 입문은 비축량이 많고 피해가 적습니다.</li>
@@ -351,10 +355,20 @@ function dialogs() {
 }
 
 function render(focus?: string) {
+  stopDefense()
+  if(polar){
+    app.innerHTML=header()+'<main class="shell" id="main">'+polarView()+'</main>'+dialogs()
+    colony?.detach()
+    bindPolar(()=>render('page-title'))
+    if(focus)document.getElementById(focus)?.focus()
+    return
+  }
+  if(wave && live)openWave(0)
   const hintOpen = app.querySelector<HTMLDetailsElement>('.hint')?.open
   app.innerHTML = `${header()}<main id="main" tabindex="-1" class="shell">
     <div id="message" class="${message ? 'message' : ''}" role="status">${escape(message)}</div>
-    ${mission ? mission.status === 'playing' || showDebrief ? playing(mission) : result(mission) : setup()}
+    ${!wave && !live && !showDebrief && (!mission||mission.status==='playing')?polarLink()+alertBar():''}
+    ${wave?defenseView(cityControls()+renderFieldArt(defensePlots)):mission ? mission.status === 'playing' || showDebrief ? playing(mission) : result(mission) : setup()}
     <footer>교육용 가상 모델 · 자원과 점수는 게임 지표이며 실제 생존 확률이나 정밀 예측값이 아닙니다.</footer>
     </main>${dialogs()}`
   const plotButton = app.querySelector<HTMLButtonElement>(`[data-plot="${activePlot}"]`)
@@ -368,6 +382,7 @@ function render(focus?: string) {
   }
   updateAtlas()
   refreshColony()
+  mountDefense()
   if (hintOpen) app.querySelector<HTMLDetailsElement>('.hint')?.setAttribute('open', '')
   if (focus) document.getElementById(focus)?.focus({ preventScroll: !['page-title', 'report-title'].includes(focus) })
 }
@@ -394,6 +409,8 @@ async function reset() {
   live = null
   record = null
   preflight=[]
+  resetDefense()
+  setPolar(false)
   build = []
   plots = emptyPlots()
   activePlot = 0
@@ -443,6 +460,16 @@ app.addEventListener('click', async event => {
     if (roomId !== null && ['start','advance','finish-live'].includes(button.id)) {
       await syncRoom()
       if (!connected || room?.state !== 'running') return
+    }
+    if(button.id==='to-polar'){setPolar(true);render('page-title');return}
+    if(button.dataset.wave!==undefined){
+      const next=Number(button.dataset.wave)
+      if(!next||!roomId||room?.wave===next){
+        if(polar && next){fromWorld=true;setPolar(false)}
+        if(!next && (fromWorld||room?.world)){setPolar(true);fromWorld=false}
+        openWave(next);render('page-title')
+      }
+      return
     }
     const gear = button.dataset.gear as Gear | undefined
     if (button.dataset.plot !== undefined) {
@@ -551,6 +578,16 @@ app.addEventListener('click', async event => {
   }
 })
 
+function mountDefense(){
+ if(!wave)return
+ const reward=wave+2
+ const claimed=()=>!!(record?.deliveries??preflight).some(d=>d.job===reward)
+ bindDefense(claimed(),()=>{
+   if(!claimed() && (!mission||mission.status==='playing'))receiveCargo(reward)
+   if(fromWorld || room?.world){setPolar(true);fromWorld=false}
+   openWave(0);render('page-title')
+ })
+}
 async function init() {
   if (roomId !== null) {
     await syncRoom()
@@ -574,11 +611,22 @@ async function init() {
   } catch {
     message = '저장된 임무를 불러올 수 없습니다. 새 연습 임무를 시작할 수 있습니다.'
   }
+  if(roomId){
+    signalChanged()
+    if(room?.world && !wave)setPolar(true)
+    document.addEventListener('polar-update',()=>{
+      if(!live && !wave){setPolar(!!room?.world);render('page-title')}
+    })
+    document.addEventListener('mars-atlas',()=>{
+      if(signalChanged() && !live){setPolar(!wave && !!room?.world);render('page-title')}
+    })
+  }
   render()
   try {
     const {createColony}=await import('./colony.ts')
     colony=createColony()
     refreshColony()
+    mountDefense()
   } catch (error) {
     console.warn('3D 지도 초기화 실패',error)
     colony?.detach()

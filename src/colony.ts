@@ -18,6 +18,7 @@ interface ViewState {
   canDrive: boolean
   network: boolean
   dust: boolean
+  emergency?: number
 }
 
 // Static modules share a draw call per material, even when a block has many parts.
@@ -178,7 +179,8 @@ export function createColony() {
   let manualX = 0,
     manualY = 0,
     stop: AbortController | undefined
-  let focusLot = -1
+  let focusLot = -1,
+    previousEmergency = 0
   const buildingTimes = new Map<Gear, number>()
   const observer = new ResizeObserver(resize)
   function resize() {
@@ -199,7 +201,7 @@ export function createColony() {
     charge = 100
     mover.position.copy(position(landing))
     mover.rotation.y = Math.PI / 2
-    job = haulJobs.findIndex((_, i) => !state.collected.includes(i))
+    job = haulJobs.slice(0, 3).findIndex((_, i) => !state.collected.includes(i))
   }
   function message(text: string) {
     notice = text
@@ -261,6 +263,20 @@ export function createColony() {
       drive = false
     }
     if (!state.canDrive) drive = false
+    if (previousEmergency && !state.emergency) {
+      night = false
+      if (renderer instanceof T.WebGLRenderer) renderer.shadowMap.needsUpdate = true
+    }
+    previousEmergency = state.emergency ?? 0
+    if (state.emergency) {
+      street = false
+      night = state.emergency === 3
+      angle = 0.28
+      pitch = 0.86
+      zoom = 1
+      focusLot = -1
+      if (renderer instanceof T.WebGLRenderer) renderer.shadowMap.needsUpdate = true
+    }
     // A newly built module may occupy the spot where the player left the rover.
     if (next.newPlot !== undefined && mover.position.distanceTo(position(lots[next.newPlot])) < 3.35) {
       resetTruck()
