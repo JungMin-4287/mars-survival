@@ -53,7 +53,7 @@ function header() {
   </div></header>`
 }
 
-let colony: ReturnType<typeof import('./colony.ts').createColony> = null
+let colony: ReturnType<typeof import('./colony.ts').createColony> | null = null
 let preflight:Delivery[]=[]
 function cityControls(){
   return `<div class="city-cameras">
@@ -579,7 +579,12 @@ async function init() {
     const {createColony}=await import('./colony.ts')
     colony=createColony()
     refreshColony()
-  } catch { colony?.detach() }
+  } catch (error) {
+    console.warn('3D 지도 초기화 실패',error)
+    colony?.detach()
+    colony=null
+    render()
+  }
 }
 
 void init()

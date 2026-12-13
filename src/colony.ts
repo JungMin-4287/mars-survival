@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { CanvasRenderer } from './raster.ts'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { crew, deposits, facility, ground, horizon, landing, lots, outpost, vehicle } from './colonyArt.ts'
 import { equipment, type Gear } from './catalog.ts'
@@ -51,18 +52,22 @@ function ring(color: number, r: number) {
 export function createColony() {
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('webgl2', { antialias: true, alpha: false })
-  if (!context) return null
-  const renderer = new T.WebGLRenderer({ canvas, context, antialias: true })
-  const cpuOnly = /SwiftShader|llvmpipe/i.test(
-    context.getParameter(
-      context.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER,
-    ),
-  )
-  renderer.setPixelRatio(cpuOnly ? 0.68 : Math.min(window.devicePixelRatio, 1.5))
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = cpuOnly ? T.BasicShadowMap : T.PCFSoftShadowMap
-  renderer.shadowMap.autoUpdate = false
-  renderer.shadowMap.needsUpdate = true
+  const renderer = context ? new T.WebGLRenderer({ canvas, context, antialias: true }) : new CanvasRenderer(canvas)
+  canvas.dataset.graphics = context ? 'webgl' : 'canvas'
+  const cpuOnly =
+    !context ||
+    /SwiftShader|llvmpipe/i.test(
+      context.getParameter(
+        context.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER,
+      ),
+    )
+  renderer.setPixelRatio(!context ? 0.85 : cpuOnly ? 0.68 : Math.min(window.devicePixelRatio, 1.5))
+  if (renderer instanceof T.WebGLRenderer) {
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = cpuOnly ? T.BasicShadowMap : T.PCFSoftShadowMap
+    renderer.shadowMap.autoUpdate = false
+    renderer.shadowMap.needsUpdate = true
+  }
   const scene = new T.Scene()
   scene.background = new T.Color(0xf2b889)
   scene.fog = new T.FogExp2(0xe3a079, 0.012)
@@ -273,7 +278,7 @@ export function createColony() {
     for (const [id, model] of structures)
       if (!state.plots.includes(id)) {
         model.visible = false
-        renderer.shadowMap.needsUpdate = true
+        if (renderer instanceof T.WebGLRenderer) renderer.shadowMap.needsUpdate = true
       }
     state.plots.forEach((id, i) => {
       if (!id) return
@@ -287,7 +292,7 @@ export function createColony() {
       building.position.copy(position(lots[i], 0.06))
       if (i === state.newPlot) {
         buildingTimes.set(id, time)
-        renderer.shadowMap.needsUpdate = true
+        if (renderer instanceof T.WebGLRenderer) renderer.shadowMap.needsUpdate = true
       }
     })
     for (const { from, to, mesh } of links) {
@@ -537,7 +542,7 @@ export function createColony() {
       structures.get(id)!.scale.y = Math.max(0.015, 1 - (1 - amount) ** 2)
       if (amount >= 1) {
         buildingTimes.delete(id)
-        renderer.shadowMap.needsUpdate = true
+        if (renderer instanceof T.WebGLRenderer) renderer.shadowMap.needsUpdate = true
       }
     }
     trucks.forEach((t, i) => {

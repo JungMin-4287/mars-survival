@@ -4,7 +4,7 @@
 
 ## 3D 기지 조작
 
-학생은 브라우저에서 참여하며 별도 설치가 필요 없습니다. WebGL 2를 지원하면 3D 지도가 열립니다. 지원하지 않는 브라우저에서는 2D 건설과 작전 진행이 가능합니다.
+학생은 브라우저에서 참여하며 별도 설치가 필요 없습니다. WebGL 2를 지원하면 3D 지도가 열립니다. 지원하지 않는 브라우저에서는 Canvas 2D로 같은 3D 모델을 그립니다. 조명과 표면 묘사를 줄여 건설과 직접 운전 기능을 유지합니다. 3D 모듈을 불러올 수 없는 경우에는 평면 건설 지도를 표시합니다.
 
 - 1구역에 태양광 패널, 2구역에 배터리를 건설해 전력선을 연결해 보세요. 인접한 물 재활용 장치와 산소발생기도 펌프 전력을 절약합니다. 직결 효과는 새 임무부터 적용됩니다.
 - 드래그로 지도를 회전하고, 구역 선택 후 확대할 수 있습니다. 지상 시점과 큰 화면을 함께 사용할 수 있습니다. Esc로 큰 화면을 닫습니다. 밤 버튼은 조명만 바꿉니다.
@@ -24,7 +24,7 @@ npm run test:browser
 npm run test:city
 ```
 
-3D 건설과 운전은 `test:city`로 검증합니다. 2D 호환 모드는 `MARS_FALLBACK=1 npm run test:browser`로 검증합니다.
+3D 건설과 운전은 `test:city`로 검증합니다. 그래픽 가속 없는 환경은 `MARS_FALLBACK=1 npm run test:city`와 `MARS_FALLBACK=1 npm run test:browser`로 검증합니다.
 
 `npm run test:browser`는 `dist/`를 로컬에서 제공하고 Chromium으로 실제 UI를 진행합니다. 시스템 Chromium을 사용하려면 `MARS_CHROMIUM=/usr/bin/chromium npm run test:browser`를 실행하세요. `MARS_KEEP_SCREENSHOTS=1`을 추가하면 임시 디렉터리에 화면을 저장합니다. 배포용 파일은 `dist/`에 생성됩니다.
 

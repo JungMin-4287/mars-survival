@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 const server = await preview({ preview: { host: '127.0.0.1', port: 4195 } })
 const browser = await chromium.launch({
   executablePath: process.env.MARS_CHROMIUM,
-  args: ['--no-sandbox', '--enable-unsafe-swiftshader'],
+  args: ['--no-sandbox', process.env.MARS_FALLBACK ? '--disable-webgl' : '--enable-unsafe-swiftshader'],
 })
 try {
   for (const width of [1280, 360]) {
@@ -20,6 +20,10 @@ try {
     })
     await page.goto(server.resolvedUrls.local[0])
     await page.locator('.in-3d canvas').waitFor()
+    assert.equal(
+      await page.locator('.in-3d canvas').getAttribute('data-graphics'),
+      process.env.MARS_FALLBACK ? 'canvas' : 'webgl',
+    )
     if (width === 360) {
       await page.locator('#drive').tap()
       await page.locator('#target').tap()
