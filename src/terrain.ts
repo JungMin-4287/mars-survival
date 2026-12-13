@@ -15,3 +15,9 @@ export function validLayout(layout: unknown, gear: readonly Gear[]): layout is (
   const placed = layout.filter(id => id !== null)
   return placed.length === gear.length && gear.every(id => placed.includes(id))
 }
+
+// Plots follow the perimeter clockwise. Plots 8 and 1 share an edge.
+export function connectedLots(layout:readonly (Gear|null)[],left:Gear,right:Gear){
+  const a=layout.indexOf(left),b=layout.indexOf(right)
+  return a>=0 && b>=0 && [1,7].includes(Math.abs(a-b))
+}

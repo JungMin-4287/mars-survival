@@ -2,9 +2,17 @@
 
 중학교 1~3학년 과학 수업용 한국어 화성 생존 게임입니다. 탐사대원 4명, 장비 예산 1,000P, 5일씩 6턴으로 진행합니다. 같은 시드와 난이도를 쓰면 학급에서 동일한 출발 조건으로 전략을 비교할 수 있습니다. 학년 설정은 힌트에만 영향을 줍니다.
 
-## 실행 및 검증
+## 3D 기지 조작
 
-Node.js 22.16 이상이 필요합니다.
+학생은 브라우저에서 참여하며 별도 설치가 필요 없습니다. WebGL 2를 지원하면 3D 지도가 열립니다. 지원하지 않는 브라우저에서는 2D 건설과 작전 진행이 가능합니다.
+
+- 1구역에 태양광 패널, 2구역에 배터리를 건설해 전력선을 연결해 보세요. 인접한 물 재활용 장치와 산소발생기도 펌프 전력을 절약합니다. 직결 효과는 새 임무부터 적용됩니다.
+- 드래그로 지도를 회전하고, 구역 선택 후 확대할 수 있습니다. 지상 시점과 큰 화면을 함께 사용할 수 있습니다. Esc로 큰 화면을 닫습니다. 밤 버튼은 조명만 바꿉니다.
+- 직접 운전을 누르고 화살표 키, WASD 또는 화면 조이스틱으로 이동합니다. 목표에서 작업 버튼이나 E를 누르고 정차한 뒤, 기지에 돌아와 인계합니다. 5일마다 세 곳을 한 번씩 방문할 수 있습니다. 건설 단계의 보급 기록은 임무 시작 시 함께 저장됩니다.
+
+## 개발용 실행 및 검증
+
+개발하려면 Node.js 22.16 이상이 필요합니다.
 
 ```bash
 npm ci
@@ -13,7 +21,10 @@ npm test
 npm run build
 npx playwright install chromium
 npm run test:browser
+npm run test:city
 ```
+
+3D 건설과 운전은 `test:city`로 검증합니다. 2D 호환 모드는 `MARS_FALLBACK=1 npm run test:browser`로 검증합니다.
 
 `npm run test:browser`는 `dist/`를 로컬에서 제공하고 Chromium으로 실제 UI를 진행합니다. 시스템 Chromium을 사용하려면 `MARS_CHROMIUM=/usr/bin/chromium npm run test:browser`를 실행하세요. `MARS_KEEP_SCREENSHOTS=1`을 추가하면 임시 디렉터리에 화면을 저장합니다. 배포용 파일은 `dist/`에 생성됩니다.
 
@@ -33,6 +44,7 @@ npm run test:browser
 | --- | --- |
 | `src/catalog.ts` | 자원, 장비, 난이도 및 학년 정의 |
 | `src/events.ts` | 돌발 상황 32종, 대응 비용, 과학 설명, 시드 기반 추첨 |
+| `src/colony.ts` / `src/colonyArt.ts` | Three.js 지형과 시설, 실시간 물류 및 카메라 조작 |
 | `src/engine.ts` | 장비 예산 검사, 순수 턴 계산, 상태·점수 산정 |
 | `src/storage.ts` | 버전이 붙은 명령 기록, 재생 검증, 비동기 저장 인터페이스 |
 | `src/main.ts` / `src/visuals.ts` | 한국어 화면, 키보드 흐름, 기지 SVG, 자원 그래프 및 출력 |

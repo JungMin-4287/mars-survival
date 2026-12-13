@@ -186,3 +186,25 @@ test('field layout and one survey per turn affect output and survive replay', ()
   assert.throws(()=>runTurn(start,{...plan,survey:8}))
   assert.throws(()=>createMission(settings,['solar'],Array(8).fill(null)))
 })
+
+test('only a unique delivery in the current turn credits each resource; reload preserves the stock', () => {
+  const record={version:1,settings,equipment:[],plans:[],deliveries:[{turn:0,job:0},{turn:0,job:1},{turn:0,job:2}]}
+  const baseline=createMission(settings,[])
+  const result=replay(record)
+  assert.equal(result.resources.water,baseline.resources.water+8)
+  assert.equal(result.resources.science,baseline.resources.science+6)
+  assert.equal(result.resources.power,baseline.resources.power+9)
+  assert.throws(()=>replay({...record,deliveries:[...record.deliveries,{turn:0,job:0}]}))
+  assert.throws(()=>replay({...record,deliveries:[{turn:1,job:2}]}))
+})
+
+test('adjoining utility buildings save power on new bases and preserve legacy replays',()=>{
+  const equipment=['recycler','electrolyzer']
+  const layout=[...equipment,...Array(6).fill(null)]
+  const original={version:1,settings,equipment,layout,plans:[{...defaultPlan,task:'rest',response:0}]}
+  const before=replay(original)
+  const connected=replay({...original,network:true})
+  const separate=replay({...original,network:true,layout:['recycler',null,'electrolyzer',null,null,null,null,null]})
+  assert.equal(connected.resources.power,before.resources.power+2)
+  assert.equal(separate.resources.power,before.resources.power)
+})

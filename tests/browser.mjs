@@ -13,7 +13,7 @@ let browser
 try {
   browser = await chromium.launch({
     executablePath: process.env.MARS_CHROMIUM,
-    args: ['--no-sandbox'],
+    args: ['--no-sandbox', ...(process.env.MARS_FALLBACK ? ['--disable-webgl'] : [])],
   })
   for (const viewport of [{ width: 360, height: 800 }, { width: 1366, height: 900 }]) {
     const context = await browser.newContext({ viewport, isMobile: viewport.width === 360, hasTouch: viewport.width === 360 })

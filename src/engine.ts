@@ -1,7 +1,21 @@
 import { difficulties, equipment, gearIds, grades, metrics, supplies } from './catalog.ts'
 import type { Difficulty, Effects, Gear, Grade, Metric, Supply } from './catalog.ts'
-import { isPlot, validLayout, zone } from './terrain.ts'
+import { connectedLots, isPlot, validLayout, zone } from './terrain.ts'
 import { eventSchedule } from './events.ts'
+
+export const haulJobs = [
+  {label:'얼음층',action:'얼음 굴착',metric:'water',amount:8,reward:'물 +8 L'},
+  {label:'현무암 지대',action:'암석 채취',metric:'science',amount:6,reward:'탐사 +6점'},
+  {label:'태양광 정비소',action:'패널 정비',metric:'power',amount:9,reward:'전력 +9 kWh'},
+] as const
+export interface Delivery { turn:number; job:number }
+export function deliver(current:Mission, order:Delivery):Mission {
+  const job=haulJobs[order.job]
+  if(current.status!=='playing' || current.history.length!==order.turn || !Number.isInteger(order.job) || !job) throw Error('보급 임무 기록 오류')
+  const resources={...current.resources}
+  resources[job.metric]=Math.min(limits(current)[job.metric],resources[job.metric]+job.amount)
+  return {...current,resources}
+}
 
 export const turns = 6
 export const daysPerTurn = 5
@@ -48,6 +62,7 @@ export interface History {
 export interface Mission {
   settings: Settings
   budget: number
+  network?:boolean
   layout?: (Gear | null)[]
   resources: Resources
   durability: Partial<Record<Gear, number>>
@@ -196,7 +211,15 @@ export function runTurn(current: Mission, plan: Plan): Mission {
   if (plan.task === 'rest') add({ health: 3 })
   if (plan.task === 'repair') wear(plan.gear, -25)
 
-  operate('recycler', 8, 0, 'water', 24)
+  const pipe = current.network && current.layout && connectedLots(current.layout,'recycler','electrolyzer') && condition('recycler') && condition('electrolyzer')
+  const cable = current.network && current.layout && connectedLots(current.layout,'solar','battery') && condition('solar') && condition('battery')
+  if(cable && solar>0){
+    const recovered=Math.round(2*Math.min(1,solar)*condition('solar')*condition('battery'))
+    resources.power+=recovered
+    notes.push(`태양광 직결 · 배선 손실 감소로 전력 +${recovered} kWh`)
+  }
+  if(pipe) notes.push('물 재활용 장치와 산소발생기 직결 · 펌프 가동 전력 최대 2 kWh 절약')
+  operate('recycler', pipe ? 6 : 8, 0, 'water', 24)
   operate('electrolyzer', 12, 10, 'oxygen', 9)
   if (elapsed >= 2) operate('greenhouse', 6, 3, 'food', 6)
 

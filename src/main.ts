@@ -1,4 +1,6 @@
 import './styles.css'
+import './city.css'
+import {deliver, type Delivery, haulJobs} from './engine.ts'
 import { firebaseHosted, roomId, room, connected, syncRoom, shareSurvey } from './classroom.ts'
 import { difficulties, equipment, gearIds, metrics, supplies } from './catalog.ts'
 import type { Effects, Gear, Metric } from './catalog.ts'
@@ -7,12 +9,13 @@ import type { History, Mission, Plan, Settings } from './engine.ts'
 import { sectors } from './events.ts'
 import { LocalMissionRepository, replay } from './storage.ts'
 import type { MissionRecord, MissionRepository } from './storage.ts'
-import { emptyPlots, isPlot, zone } from './terrain.ts'
+import { connectedLots, emptyPlots, isPlot, zone } from './terrain.ts'
 import { renderFieldArt } from './fieldArt.ts'
 import { gearArt, resourceGraph } from './visuals.ts'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
-let repository: MissionRepository = new LocalMissionRepository()
+const previewCity = !roomId && new URLSearchParams(location.search).get('city')==='1'
+let repository: MissionRepository = new LocalMissionRepository(undefined,previewCity?'mission-mars-2050/city':undefined)
 let record: MissionRecord | null = null
 let mission: Mission | null = null
 let settings: Settings = { seed: 'ARES-2050', grade: 1, difficulty: 'training' }
@@ -50,12 +53,50 @@ function header() {
   </div></header>`
 }
 
+let colony: ReturnType<typeof import('./colony.ts').createColony> = null
+let preflight:Delivery[]=[]
+function cityControls(){
+  return `<div class="city-cameras">
+    ${!live && !showDebrief ? '<button id="drive">직접 운전</button>' : ''}
+    <button id="expand-map" aria-pressed="false">큰 화면</button><button id="view">지상 시점</button><button id="lighting">밤</button><button id="zoom-out" aria-label="축소">−</button><button id="zoom-in" aria-label="확대">＋</button><button id="overview">전체</button>
+  </div><div class="city-instructions">드래그로 회전 · 구역을 눌러 시설 선택</div>
+  <span class="compass" hidden></span><div class="city-driving"><div id="direction"></div><div class="stick" aria-label="운전 조이스틱"></div><button id="target">목표 변경</button><button id="work">작업</button></div>`
+}
+function receiveCargo(job:number){
+  const delivery={turn:mission?.history.length ?? 0,job}
+  if(mission && record){
+    if(record.deliveries?.some(d=>d.turn===delivery.turn && d.job===job))return
+    mission=deliver(mission,delivery)
+    record={...record,deliveries:[...(record.deliveries??[]),delivery]}
+    void persist(record)
+    const telemetryPanel=app.querySelector('.telemetry')
+    if(telemetryPanel)telemetryPanel.outerHTML=telemetry(mission)
+    const controls=app.querySelector('.ops-layout')
+    if(controls)controls.outerHTML=operations(mission)
+  } else if(!preflight.some(d=>d.job===job)) preflight.push(delivery)
+  const label=app.querySelector('#cargo-info')
+  if(label)label.textContent='기지 보급 · '+(record?.deliveries??preflight).filter(d=>d.turn===delivery.turn).map(d=>haulJobs[d.job].reward).join(' · ')
+}
+function refreshColony(){
+  const board=app.querySelector<HTMLElement>('.field-board')
+  if(!board){colony?.detach();return}
+  const turn=mission?.history.length??0
+  const collected=(record?.deliveries??preflight).filter(d=>d.turn===turn).map(d=>d.job)
+  colony?.mount(board,{plots,active:activePlot,newPlot,survey:live?plan.survey:undefined,
+    network:mission?.network ?? !mission,paused:()=>!!live?.paused || app.inert || !!app.querySelector('dialog[open]'),
+    collected,turn,canDrive:!live && !showDebrief,dust:!!mission && mission.status==='playing' && currentIncident(mission)?.type==='dust',
+    deliver:index=>{receiveCargo(index);collected.push(index)}
+  })
+}
+
 function setup() {
   const budget = initialBudget - build.reduce((sum, id) => sum + equipment[id].price, 0)
   const installed = plots[activePlot]
+  const pipe = connectedLots(plots,'recycler','electrolyzer')
+  const cable = connectedLots(plots,'solar','battery')
   return `<section class="field-heading"><div><p class="eyebrow">UTOPIA PLANITIA · SOL 00</p><h1 id="page-title" tabindex="-1">아레스 기지 건설</h1></div><div class="budget"><span>건설 예산</span><strong id="budget-value">${budget.toLocaleString('ko-KR')} <small>P</small></strong></div></section>
-  <div class="field-deck"><div class="field-board">${renderFieldArt(plots, undefined, newPlot)}</div>
-  <section class="field-dock"><p class="eyebrow">건설 지휘</p><h2>${activePlot+1}구역 · ${zone(activePlot).name}</h2>
+  <div class="field-deck"><div class="field-board">${cityControls()}${renderFieldArt(plots, undefined, newPlot)}</div>
+  <section class="field-dock"><p class="eyebrow">건설 지휘 · 대원 4명 · 30일 생존</p><h2>${activePlot+1}구역 · ${zone(activePlot).name}</h2>
     <p class="field-directions">지도에서 구역을 누르고 지을 시설을 고르세요.</p>
     <div class="blueprints">${gearIds.map(id => {
       const item = equipment[id]
@@ -64,6 +105,8 @@ function setup() {
     }).join('')}</div>
     ${installed ? `<button id="remove-structure">이 구역의 ${equipment[installed].name} 철거 · 전액 반환</button>` : ''}
     <p class="field-feedback" role="status">${fieldMessage || zone(activePlot).detail}</p>
+    <div class="network"><span class="${cable?'linked':''}">${cable?'전력선 연결 완료':'태양광 패널 옆에 배터리 건설'} · 최대 +2 kWh</span><span class="${pipe?'linked':''}">${pipe?'물 배관 연결 완료':'물 재활용 장치 옆에 산소발생기 건설'} · 최대 2 kWh 절약</span></div>
+    <p id="cargo-info">${preflight.map(d=>haulJobs[d.job].reward).join(" · ")}</p>
     <button class="primary" id="start">화성 임무 시작</button>
   </section></div>
   <section class="setup-panel panel" aria-labelledby="settings-title">
@@ -180,7 +223,7 @@ function playing(current: Mission) {
   return `<div class="section-title"><div><p class="eyebrow">기지 작전실 · ${difficulties[settings.difficulty].name}</p><h1 id="page-title" tabindex="-1">${live ? '기지 실시간 가동' : showDebrief ? `${elapsed}일차 작전 완료` : `${elapsed + 1}–${elapsed + daysPerTurn}일차 작전`}</h1></div>
     <div class="budget"><span>작전 예산</span><strong>${current.budget} <small>P</small></strong></div></div>
     ${progress(current)}
-    <div class="field-deck operation-field"><div class="field-board">${renderFieldArt(plots, underway)}</div>
+    <div class="field-deck operation-field"><div class="field-board">${cityControls()}${renderFieldArt(plots, underway)}</div>
     <section class="field-dock"><p class="eyebrow" data-live-sol>SOL ${String(timeDay).padStart(2,'0')}</p>
     <h2>${activePlot+1}구역 · ${target.name}</h2>
     <p>${target.detail}</p>${plots[activePlot] ? `<p>시설 · ${equipment[plots[activePlot]!].name} (${current.durability[plots[activePlot]!] ?? 0}%)</p>` : ''}
@@ -190,6 +233,7 @@ function playing(current: Mission) {
     ${plan.survey !== undefined && !live ? '<button id="cancel-survey">출동 예약 취소</button>' : ''}` : '<p>지도의 시설을 눌러 가동 상태를 확인하세요.</p>'}
     <div class="atlas-counter"><span>${roomId ? '우리 반 공동 탐사 지도' : '나의 탐사 지도'}</span><strong data-atlas-count></strong></div>
     ${!live && !showDebrief && !plots[activePlot] && availableBuilds.length ? `<details class="field-expansion"><summary>이 구역에 시설 증설</summary><div class="blueprints">${availableBuilds.map(id=>`<button data-expand="${id}"><span><b>${equipment[id].name}</b><small>${equipment[id].price} P</small></span></button>`).join('')}</div></details>` : ''}
+    <p id="cargo-info">${(record?.deliveries??[]).filter(d=>d.turn===current.history.length).map(d=>haulJobs[d.job].reward).join(" · ")}</p>
     <span data-live-activity>${live ? activity[0] : ''}</span></section></div>
     ${telemetry(current)}
     ${live ? `<section class="panel live-controls" aria-label="실시간 작전 제어">
@@ -241,7 +285,7 @@ function finishTurn() {
 
 function animateTurn(timestamp: number) {
   if (!live || live.paused) return
-  if (live.lastFrame) live.elapsed += Math.min(timestamp - live.lastFrame, 80) * (roomId !== null && (!connected || room?.state !== 'running') ? 0 : room?.speed ?? 1)
+  if (live.lastFrame) live.elapsed += Math.min(timestamp - live.lastFrame, 1000) * (roomId !== null && (!connected || room?.state !== 'running') ? 0 : room?.speed ?? 1)
   live.lastFrame = timestamp
   if (live.elapsed >= turnDuration) {
     finishTurn()
@@ -291,6 +335,8 @@ function result(current: Mission) {
 
 function dialogs() {
   return `<dialog id="help-dialog" aria-labelledby="help-title"><h2 id="help-title">아레스 탐사대 브리핑</h2><ol>
+    <li>3D 지도에서 구역을 누르고 시설을 건설하세요. 드래그로 회전하고 지상 시점에서 기지를 둘러보세요.</li>
+    <li>직접 운전에서 방향키 또는 화면 조이스틱으로 청록색 원에 들어가 작업하고 기지로 돌아와 인계하세요. 5일마다 얼음, 암석, 태양광 정비를 한 번씩 수행할 수 있습니다.</li>
     <li>학년, 난이도 및 임무 시드를 고릅니다. 입문은 비축량이 많고 피해가 적습니다.</li>
     <li>1,000P로 장비를 고릅니다. 예산을 남겨 두면 작전 중 대응에 사용할 수 있습니다.</li>
     <li>관측을 읽고 대응·운전·작업을 조합하세요. 예상 자원 변화를 확인한 뒤 5일을 진행합니다.</li>
@@ -321,6 +367,7 @@ function render(focus?: string) {
     drawLive()
   }
   updateAtlas()
+  refreshColony()
   if (hintOpen) app.querySelector<HTMLDetailsElement>('.hint')?.setAttribute('open', '')
   if (focus) document.getElementById(focus)?.focus({ preventScroll: !['page-title', 'report-title'].includes(focus) })
 }
@@ -346,6 +393,7 @@ async function reset() {
   if (live) cancelAnimationFrame(live.frame)
   live = null
   record = null
+  preflight=[]
   build = []
   plots = emptyPlots()
   activePlot = 0
@@ -472,8 +520,8 @@ app.addEventListener('click', async event => {
         return
       }
       fieldMessage = ''
-      mission = createMission(settings, build, plots)
-      record = { version: missionVersion, equipment: [...build], layout: [...plots], settings, plans: [] }
+      record = { version: missionVersion, equipment: [...build], layout: [...plots], settings, plans: [],network:true,deliveries:[...preflight] }
+      mission = replay(record)
       await persist(record)
       render('page-title')
     }
@@ -527,6 +575,11 @@ async function init() {
     message = '저장된 임무를 불러올 수 없습니다. 새 연습 임무를 시작할 수 있습니다.'
   }
   render()
+  try {
+    const {createColony}=await import('./colony.ts')
+    colony=createColony()
+    refreshColony()
+  } catch { colony?.detach() }
 }
 
 void init()
