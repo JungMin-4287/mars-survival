@@ -1,0 +1,196 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MISSION MARS 2050 · 교사 관제실</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#13161a;color:#f2e8dc;font:17px/1.6 system-ui,sans-serif}main{max-width:880px;padding:24px;margin:auto}section{background:#20232c;padding:20px;border-radius:12px;margin:16px 0}h1,h2,p{margin:5px 0 12px}label{display:block;margin:12px 0}select,button,textarea,input{font:inherit;background:#2c3039;color:inherit;border:1px solid #68666c;border-radius:7px;min-height:46px;padding:6px 10px;max-width:100%}textarea,input{width:100%}button{cursor:pointer}button:disabled{opacity:.5}button.primary{background:#ffac82;color:#251b16}#actions{display:flex;flex-wrap:wrap;gap:8px}small{color:#d4b4a3}#channels p{display:flex;align-items:center;gap:6px;flex-wrap:wrap}nav button[aria-pressed=true]{background:#ffac82;color:#221811}#roster div{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:9px 0;border-top:1px solid #454855}
+#roster span{font-size:15px;border-radius:6px;background:#493931;padding:4px 9px}
+#roster .ready{background:#20433b;color:#b4f8de}
+#counts{color:#b4f8de;font-weight:bold}#grade-count{display:grid;gap:6px;margin-top:12px}#grade-count button{text-align:left}
+</style>
+<main><small>MISSION MARS 2050</small><h1>교사 관제실</h1><details><summary>한 학년 8개 반 현황 한눈에 보기</summary>
+<select id="grade" aria-label="조회 학년"><option value="1">1학년</option><option value="2">2학년</option><option value="3">3학년</option></select> <button id="grade-check">8개 반 현황 새로고침</button>
+<div id="grade-count"></div></details><section><h2>학급 채널 선택</h2><nav id="channels" aria-label="학년별 반 선택"></nav><select id="room" hidden aria-label="선택한 반"></select><h2 id="title">관리할 반을 선택하세요</h2><label>학생 참여 링크<input id="link" readonly></label><button id="copy" disabled>참여 링크 복사</button></section>
+<section id="lobby-panel" hidden><h2>실시간 대기실</h2><p id="counts" role="status"></p>
+<div id="roster"></div><small>팀별 준비 완료 / 접속 중 · 한 브라우저를 한 명으로 집계합니다. 연결이 끊기면 약 90초 후 제외됩니다.</small></section>
+<section id="world-controls" hidden><h2 id="world-title">북극권 개척전</h2><p>같은 학년의 8개 반이 하나의 지도를 사용합니다. 반별 참여 링크를 먼저 나눠 주세요. 진행 중인 반만 투표할 수 있습니다.</p>
+<button id="new-world">학년 공동 세계 열기</button> <button id="grade-start">대기 중인 반 함께 시작</button>
+<button class="primary" id="count-votes">투표 마감 · 5일 진행</button>
+<p id="ranks"></p><p id="world-msg" role="status"></p>
+<small>5분마다 투표를 마감하면 30분에 6라운드가 끝납니다. 반별 위협을 선택하고 변경 적용을 누르세요. 방어 지원은 투표 마감 시 선택된 위협의 복구 실적으로 계산합니다. 마감 후 위협을 ‘대기’로 바꾸면 지도로 복귀합니다.</small></section>
+<section><h2>우리 반 기지 방어전</h2>
+<p>한 반을 5팀으로 나눕니다. 팀당 6명이면 2명씩 A·B·C를 맡거나 한 기기로 번갈아 조작하세요.</p>
+<label>공동 위협 <select id="wave"><option value="0">건설 · 방어전 대기</option><option value="1">① 먼지 폭풍</option><option value="2">② 태양 입자 폭풍</option><option value="3">③ 야간 한파</option></select></label>
+<p id="defense-progress" role="status"></p><small>위협을 선택한 뒤 아래에서 수업 시작 또는 변경 적용을 누르세요. 진행률은 같은 수업 동안 유지됩니다.</small></section>
+<section><label>작전 진행 속도 <select id="speed"><option value=".5">느리게 · 0.5배</option><option value="1">기본 · 1배</option><option value="2">빠르게 · 2배</option></select></label>
+<label>반 전체 안내<textarea id="note" rows="2" maxlength="150"></textarea></label><div id="actions"></div><p id="feedback" role="status"></p></section></main>
+<script type="module">
+const $=id=>document.getElementById(id), states={waiting:'시작 대기',running:'진행 중',paused:'일시정지',ended:'종료'}
+const actions={waiting:[['running','수업 시작']],running:[['paused','일시정지'],['ended','수업 종료']],paused:[['running','수업 재개'],['ended','수업 종료']],ended:[['waiting','다음 수업 준비']]}
+let snapshot,stopWatching
+let stopLobby,generation=0
+function summarize(seats){
+ const active=seats.filter(s=>Date.now()-s.seen<90000)
+ const n=active.filter(s=>s.ready).length
+ return {active,n,text:'접속 '+active.length+'명 · 준비 완료 '+n+'명 · 미준비 '+(active.length-n)+'명'}
+}
+function showLobby(seats){
+ if(!seats){$('counts').textContent='대기실 연결 확인 중';$('roster').replaceChildren();return}
+ const {active,text}=summarize(seats)
+ $('counts').textContent=text
+ $('roster').replaceChildren()
+ for(const [i,name] of ['미배정','발전','전력망','급수','거주','온실'].entries()){
+  const people=active.filter(s=>s.team===i)
+  if(!i&&!people.length)continue
+  const line=document.createElement('div'),title=document.createElement('b')
+  title.textContent=(i?i+'팀 · ':'')+name+'　'+people.filter(s=>s.ready).length+'/'+people.length
+  line.append(title)
+  for(const person of people){
+    const tag=document.createElement('span')
+    tag.textContent=(person.ready?'✓ ':'… ')+(person.alias||'입력 중')+(person.alias&&active.filter(s=>s.alias===person.alias).length>1?' (중복)':'')
+    tag.className=person.ready?'ready':''
+    line.append(tag)
+  }
+  $('roster').append(line)
+ }
+}
+async function watchLobby(row){
+ stopLobby?.()
+ $('lobby-panel').hidden=row.state!=='waiting'
+ if(row.state!=='waiting')return
+ let seats=row.seats
+ const show=()=>{if(snapshot===row)showLobby(seats)}
+ show()
+ if(firebaseHosted){
+  const provider=await import('/src/firebaseClassroom.ts')
+  const stop=await provider.watchSeats(row.code,row.session,s=>{seats=s;show()})
+  if(snapshot!==row){stop();return}
+  const timer=setInterval(show,5000)
+  stopLobby=()=>{clearInterval(timer);stop()}
+ }else{
+  let updating=false
+  const timer=setInterval(async()=>{
+    if(document.hidden||updating||snapshot!==row)return
+    updating=true
+    try{seats=(await load(row.id)).seats}catch{seats=null}finally{updating=false}
+    show()
+  },5000)
+  stopLobby=()=>clearInterval(timer)
+ }
+}
+$('grade-check').onclick=async()=>{
+ const grade=$('grade').value,g=++generation
+ $('grade-count').replaceChildren()
+ for(let i=1;i<=8;i++){
+   const item=document.createElement('button'),id=grade+'-'+i
+   item.textContent=i+'반 · 확인 중'
+   item.onclick=()=>selectChannel(id)
+   $('grade-count').append(item)
+   try{
+    const row=await load(id)
+    if(g!==generation)return
+    let summary=states[row.state]
+    if(row.state==='waiting'){
+      const seats=firebaseHosted?await (await import('/src/firebaseClassroom.ts')).getSeats(row.code,row.session):row.seats
+      summary=summarize(seats).text
+    }
+    item.textContent=i+'반　'+summary
+   }catch{item.textContent=i+'반 · 연결 확인 필요'}
+ }
+}
+
+function display(team,marks){
+ if(!team.wave){$('defense-progress').textContent='공동 위협 대기 중';return}
+ if(!marks){$('defense-progress').textContent='방어 현황 연결 대기';return}
+ const stats=['발전','전력망','급수','거주','온실'].map((name,i)=>name+' '+marks.filter(x=>Math.floor(x/3)===(team.wave-1)*5+i).length+'/3')
+ $('defense-progress').textContent=stats.join(' · ')
+}
+async function watch(row){
+ stopWatching?.()
+ if(!row.wave){display(row,[]);return}
+ if(firebaseHosted){
+  const provider=await import('/src/firebaseClassroom.ts')
+  const stop=await provider.observeDefenses(row.code,row.session,ids=>{if(snapshot===row)display(row,ids)})
+  if(snapshot!==row)stop();else stopWatching=stop
+ }else{
+  display(row,row.defenses||[])
+  const timer=setInterval(async()=>{
+    if(document.hidden || snapshot!==row)return
+    try{
+     const live=await load(row.id)
+     if(snapshot===row && live.session===row.session)display(row,live.defenses||[])
+    }catch{if(snapshot===row)display(row,null)}
+  },3500)
+  stopWatching=()=>clearInterval(timer)
+ }
+}
+for(let g=1;g<=3;g++)for(let n=1;n<=8;n++)$('room').add(new Option(g+'학년 '+n+'반',g+'-'+n))
+const firebaseHosted=/\.(web\.app|firebaseapp\.com)$/.test(location.hostname)
+const publicSite='https://mission-mars-2050-jungmin.daemos2.chatgpt.site'
+const buttons=new Map()
+for(let g=1;g<=3;g++){
+ const line=document.createElement('p'), label=document.createElement('strong')
+ label.textContent=g+'학년';line.append(label)
+ for(let n=1;n<=8;n++){const id=g+'-'+n,b=document.createElement('button');b.textContent=n+'반';b.setAttribute('aria-label',g+'학년 '+n+'반');b.onclick=()=>selectChannel(id);buttons.set(id,b);line.append(b)}
+ $('channels').append(line)
+}
+async function load(id,command) {
+ if(firebaseHosted) {
+   const provider=await import('/src/firebaseClassroom.ts')
+   if(command?.polar)return provider.gradeWorld(id[0],command)
+   return provider.teacherRoom(id,command)
+ }
+ const path='/api/control/'+id,method=command?'POST':'GET',body=command?JSON.stringify(command):''
+ const auth=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method,body})})
+ if(!auth.ok)throw Error('교사 계정 인증을 확인하세요 ('+auth.status+').')
+ const {ticket}=await auth.json()
+ const r=await fetch(publicSite+path,{method,headers:{'X-Mars-Control':ticket,...(command?{'Content-Type':'application/json'}:{})},body:command?body:undefined,cache:'no-store',signal:AbortSignal.timeout(10000)})
+ if(!r.ok)throw Error(r.status===409?'다른 창에서 상태가 바뀌었습니다. 다시 불러오세요.':'채널 상태를 읽을 수 없습니다 ('+r.status+').')
+ return r.json()
+}
+async function sync(next) {
+ const id=$('room').value
+ if(next==='ended' && !confirm('이 반의 수업을 종료할까요?'))return
+ $('actions').replaceChildren();$('feedback').textContent='연결 중…'
+ try {
+ const row=await load(id,next?{state:next,wave:Number($('wave').value),speed:Number($('speed').value),note:$('note').value,rev:snapshot.rev}:undefined); if(id!==$('room').value)return
+ snapshot=row;showWorld(row);void watchLobby(row).catch(()=>showLobby(null));$('wave').value=String(row.wave??(row.state==='waiting'?1:0));void watch(row).catch(()=>display(row,null));$('speed').value=String(row.speed);$('note').value=row.note;$('title').textContent=$('room').selectedOptions[0].text+' · '+states[row.state];$('link').value=(firebaseHosted?location.origin:publicSite)+'/?room='+id+'#'+row.code;$('copy').disabled=false
+ for(const [state,label] of [...actions[row.state],[row.state,'변경 적용']]){const b=document.createElement('button');b.textContent=label;b.className='primary';b.onclick=()=>sync(state);$('actions').append(b)}
+ $('feedback').textContent=next?'이 반에 적용했습니다.':''
+ }catch(e){if(id!==$('room').value)return;$('title').textContent=$('room').selectedOptions[0].text+' · 연결 실패';$('feedback').textContent=e.message;const b=document.createElement('button');b.textContent='다시 불러오기';b.onclick=()=>sync();$('actions').append(b)}
+}
+function selectChannel(id){
+ $('room').value=id;history.replaceState(null,'','?room='+id)
+ for(const [value,b] of buttons)b.setAttribute('aria-pressed',String(value===id))
+ $('world-controls').hidden=true;stopLobby?.();$('lobby-panel').hidden=true;stopWatching?.();$('defense-progress').textContent='';snapshot=null;$('link').value='';$('copy').disabled=true;$('title').textContent=$('room').selectedOptions[0].text+' · 연결 중';sync()
+}
+$('copy').onclick=async()=>{if(!$('link').value)return;try{await navigator.clipboard.writeText($('link').value);$('feedback').textContent='복사했습니다.'}catch{$('link').select();$('feedback').textContent='선택한 주소를 복사하세요.'}}
+let updatingWorld=false
+function showWorld(row){
+ const w=row.world
+ $('world-controls').hidden=false
+ $('world-title').textContent=row.id[0]+'학년 북극권 개척전 · '+(w?w.round*5+'일 경과':'미개설')
+ $('ranks').textContent=w?w.cities.map((c,i)=>(i+1)+'반 '+c.score+'점 ('+c.ballots+'표)').join(' · '):''
+ $('count-votes').disabled=!w||w.round>=6
+ $('grade-start').disabled=!w
+}
+async function gradeCommand(mode){
+ if(updatingWorld||!snapshot)return
+ const row=snapshot,w=row.world,id=row.id
+ if(!confirm(id[0]+'학년 전체 · '+(mode==='new'?'새 세계를 열까요? 이전 국가와 투표 결과는 교체됩니다.':mode==='start'?'대기 중인 모든 반을 시작할까요?':'지금까지 도착한 투표를 집계해 5일을 진행할까요?')))return
+ updatingWorld=true
+ $('world-msg').textContent='학년 현황을 동기화하고 있습니다.'
+ try{
+   if(mode==='start'){
+     const tasks=Array.from({length:8},async(_,i)=>{
+       const key=id[0]+'-'+(i+1),data=await load(key)
+       if(data.state==='waiting')await load(key,{state:'running',speed:data.speed,note:data.note,rev:data.rev,wave:0})
+     })
+     const results=await Promise.allSettled(tasks)
+     const failures=results.flatMap((v,i)=>v.status==='rejected'?[i+1]:[])
+     if(failures.length)throw Error(failures.join(',')+'반 시작을 확인하세요.')
+   }else await load(id,{polar:mode,id:w?.id??null,round:w?.round??0})
+   $('world-msg').textContent='적용했습니다.'
+ }catch(e){$('world-msg').textContent=e.message}finally{updatingWorld=false;if(id===$('room').value)await sync()}
+}
+$('new-world').onclick=()=>gradeCommand('new')
+$('grade-start').onclick=()=>gradeCommand('start')
+$('count-votes').onclick=()=>gradeCommand('advance')
+const initial=new URLSearchParams(location.search).get('room');if(buttons.has(initial))selectChannel(initial)
+</script></html>
